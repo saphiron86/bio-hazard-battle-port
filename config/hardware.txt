@@ -1,0 +1,13 @@
+# Hardware addresses: <hex address> <name> [comment]
+# tools/disasm.py writes these to src/hardware.asm and uses the names in place of
+# matching absolute addresses.
+A10003 IoData1
+A10005 IoData2
+A10009 IoCtrl1
+A1000B IoCtrl2
+A1000D IoCtrlExp
+A11100 Z80BusReq
+A11200 Z80Reset
+C00000 VdpData
+C00004 VdpCtrl
+C00011 Psg

@@ -1,0 +1,12 @@
+# RAM names for the US/EU ROM: <address> <name> [note]. tools/disasm.py writes them to
+# src/ram.asm and uses them in place of matching addresses. Found with bhb's --dump-ram-every,
+# --watch and --log-ram.
+FFF1A9 StageIndex        byte: 0-7 (7 = FINAL STAGE); poke before the stage card to start at any stage
+FFF1D8 OptionLevel       byte: Options > Level: 0 Practice, 1 Easy, 2 Normal (boot default), 3 Hard, 4 Hardest
+FFF1D9 OptionLives       byte: Options > Lives: 0 = 3 lives, 1 = 4, ...
+FFF1F6 StageScript       word: the stage script routine run each frame (code below $8000)
+FFF1F8 Level             byte: OptionLevel, copied at $000B6C when the title gives way to the menu
+FFF240 GameStateRoutine  word: the main loop's state routine (jsr at $00792C)
+FFF248 Lives1P           byte: player 1's lives in stock
+FFF25C Lives2P           byte: player 2's lives in stock
+FFF26E SoundRam          the sound driver's RAM block (its address is kept in vector 63, $0000FC)

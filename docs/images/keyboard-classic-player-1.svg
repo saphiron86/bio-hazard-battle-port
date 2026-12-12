@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 20 1580 450" width="1580" height="450" role="img" aria-labelledby="t">
+<title id="t">Player 1's keys without Twin-Stick: the arrows move, Z fires, X or C held charges the Plasma Wall, Enter is Start / Pause and F1 opens the port menu</title>
+<g fill="none" stroke="#ffffff" stroke-width="5">
+<rect x="60" y="130" width="96" height="96" rx="14"/><rect x="71" y="137" width="74" height="74" rx="9" stroke-width="2.5" opacity="0.55"/>
+<rect x="330" y="236" width="96" height="96" rx="14"/><rect x="341" y="243" width="74" height="74" rx="9" stroke-width="2.5" opacity="0.55"/>
+<rect x="436" y="236" width="96" height="96" rx="14"/><rect x="447" y="243" width="74" height="74" rx="9" stroke-width="2.5" opacity="0.55"/>
+<rect x="542" y="236" width="96" height="96" rx="14"/><rect x="553" y="243" width="74" height="74" rx="9" stroke-width="2.5" opacity="0.55"/>
+<rect x="800" y="236" width="170" height="96" rx="14"/><rect x="811" y="243" width="148" height="74" rx="9" stroke-width="2.5" opacity="0.55"/>
+<rect x="1250" y="130" width="96" height="96" rx="14"/><rect x="1261" y="137" width="74" height="74" rx="9" stroke-width="2.5" opacity="0.55"/>
+<rect x="1144" y="236" width="96" height="96" rx="14"/><rect x="1155" y="243" width="74" height="74" rx="9" stroke-width="2.5" opacity="0.55"/>
+<rect x="1250" y="236" width="96" height="96" rx="14"/><rect x="1261" y="243" width="74" height="74" rx="9" stroke-width="2.5" opacity="0.55"/>
+<rect x="1356" y="236" width="96" height="96" rx="14"/><rect x="1367" y="243" width="74" height="74" rx="9" stroke-width="2.5" opacity="0.55"/>
+</g>
+<g font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="600" text-anchor="middle" fill="#ffffff">
+<text x="108" y="186.24" font-size="34">F1</text>
+<text x="378" y="294.4" font-size="40">Z</text>
+<text x="484" y="294.4" font-size="40">X</text>
+<text x="590" y="294.4" font-size="40">C</text>
+<text x="885" y="290.8" font-size="30">Enter</text>
+<path d="M 1298,192 L 1298,156 M 1286,168 L 1298,156 L 1310,168" fill="none" stroke="#ffffff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 1210,280 L 1174,280 M 1186,268 L 1174,280 L 1186,292" fill="none" stroke="#ffffff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 1298,262 L 1298,298 M 1286,286 L 1298,298 L 1310,286" fill="none" stroke="#ffffff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 1386,280 L 1422,280 M 1410,268 L 1422,280 L 1410,292" fill="none" stroke="#ffffff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="34" font-weight="600" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+<polyline points="378,332 378,354 334,354 334,382" fill="none" stroke="#f2d14b"/>
+<text x="334" y="420" fill="#f2d14b" text-anchor="middle">Fire</text>
+<text x="334" y="452" fill="#f2d14b" text-anchor="middle" font-size="25" font-weight="400">Genesis A</text>
+<polyline points="484,332 484,354 590,354 590,332" fill="none" stroke="#f2d14b"/>
+<polyline points="537,354 537,382" fill="none" stroke="#f2d14b"/>
+<text x="537" y="420" fill="#f2d14b" text-anchor="middle">Plasma Wall</text>
+<text x="537" y="452" fill="#f2d14b" text-anchor="middle" font-size="25" font-weight="400">hold (Genesis B, C)</text>
+<polyline points="885,236 885,84" fill="none" stroke="#5cc96b"/>
+<text x="885" y="64" fill="#5cc96b" text-anchor="middle">Start / Pause</text>
+<polyline points="1298,130 1298,84" fill="none" stroke="#f0605a"/>
+<text x="1298" y="64" fill="#f0605a" text-anchor="middle">Move</text>
+<polyline points="108,130 108,84" fill="none" stroke="#59aef0"/>
+<text x="108" y="64" fill="#59aef0" text-anchor="middle">Port menu</text>
+</g>
+</svg>

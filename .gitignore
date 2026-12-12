@@ -1,0 +1,36 @@
+# Copyrighted game data: never commit the ROM or anything extracted from it.
+rom/*
+!rom/README.md
+# The game's manual (copyrighted): kept locally for reference, never committed
+manual/
+# The icon's source art (the user's own): only the icons made from it are committed
+/icon/
+*.bin
+*.wav
+*.bmp
+*.png
+!port/icon/*.png
+build/
+
+# Third-party libraries, fetched by tools/fetch_deps.py
+third_party/
+
+# Release packages (tools/package_release.py)
+/releases/
+
+# Tool output
+__pycache__/
+*.lst
+
+# Generated disassembly (tools/disasm.py, from your ROM); only the hand-written files are kept
+src/*.asm
+!src/main.asm
+!src/header.asm
+
+# Macroassembler AS binaries, built by tools/build_asl.py
+tools/bin/
+
+# The local preview of the docs site and its settings
+.claude/
+.sass-cache/
+.jekyll-cache/

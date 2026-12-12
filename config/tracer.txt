@@ -1,0 +1,24 @@
+# Tracer directives for tools/trace.py
+#
+# The computed jumps found at run time are read from config/jump_targets.txt (written by
+# tools/codemap.py from the coverage sweep), as if each were a `targets` line.
+#
+# ramcopy <ram address> <rom address> <size> [stubs=N]
+#   Code copied from ROM into RAM at boot. Calls into the RAM range are traced
+#   at the matching ROM address. stubs=N traces N 6-byte jmp stubs at the start
+#   of the copy, including ones nothing calls.
+# table <address> <kind> <jump site> [count=N] [skip=i,j,...] [base=<address>]
+#   A jump table the tracer cannot recognise on its own (kinds abs16, abs32, rel16,
+#   abs16x2, rel8; see the Castle of Illusion port's notes).
+# targets <jump site> <address>,<address>,...
+#   More destinations of an indirect jump.
+# helper <address> <kind> <register> <jump site>
+#   A shared dispatch routine that jumps through a table the caller passes in <register>.
+# inline <address> <kind>
+#   A subroutine whose callers put data right after the call; it returns to the next even
+#   address after the data. Kinds:
+#     text  bytes up to $80 ($80 = space); the first byte above $80 ends it
+#     vram  a VRAM address word, then bytes to a $00; a byte of $F0 or more takes the next with it
+
+inline 010AF6 text              # PrintInline
+inline 0107CC vram              # WriteVramInline: tiles to the VDP from the data after the call

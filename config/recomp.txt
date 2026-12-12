@@ -1,0 +1,15 @@
+# What the translator (port/recomp) translates from the ROM, besides the tracer's lists
+# (recomp_functions.txt, recomp_sites.txt). Addresses in hex.
+#   function ADDR        a function to translate (with everything it calls)
+#   jump INSN T1 T2 ...  the computed jmp at INSN goes to one of T1, T2, ...
+#   call INSN T1 T2 ...  the computed jsr at INSN calls one of T1, T2, ...
+#   inline ADDR KIND     calls to ADDR are followed by data the routine skips (as config/tracer.txt)
+
+# The vectors: the reset and the vertical blank (the traced lists start from the calls).
+function 000204     # EntryPoint
+function 007BB8     # VInt
+function 000200     # ErrorTrap (bra.s to itself)
+function 000202     # NullInt (rte)
+
+inline 010AF6 text  # PrintInline
+inline 0107CC vram  # WriteVramInline

@@ -1,0 +1,26 @@
+// bhb.exe's icon in Explorer and the taskbar (made by tools/make_icons.py). SDL gives the
+// window the same icon: it registers its window class with the exe's first icon.
+IDI_ICON1 ICON "bhb.ico"
+
+// The program's version (CMakeLists.txt's BHB_VERSION), in its properties in Explorer.
+#include "version.h"
+1 VERSIONINFO
+FILEVERSION BHB_VERSION_NUMBERS
+PRODUCTVERSION BHB_VERSION_NUMBERS
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "Bio-Hazard Battle PC port"
+            VALUE "FileVersion", BHB_VERSION
+            VALUE "ProductName", "Bio-Hazard Battle PC port"
+            VALUE "ProductVersion", BHB_VERSION
+            VALUE "OriginalFilename", "bhb.exe"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

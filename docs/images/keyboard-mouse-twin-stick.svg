@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1580 680" width="1580" height="680" role="img" aria-labelledby="t">
+<title id="t">Keyboard and mouse with Twin-Stick: W, A, S and D move, moving the mouse aims the Power Star, the left button or Space fires, the right button or Left Shift held charges the Plasma Wall, Enter is Start / Pause and F1 opens the port menu</title>
+<g fill="none" stroke="#ffffff" stroke-width="5">
+<rect x="306" y="130" width="96" height="96" rx="14"/><rect x="317" y="137" width="74" height="74" rx="9" stroke-width="2.5" opacity="0.55"/>
+<rect x="200" y="236" width="96" height="96" rx="14"/><rect x="211" y="243" width="74" height="74" rx="9" stroke-width="2.5" opacity="0.55"/>
+<rect x="306" y="236" width="96" height="96" rx="14"/><rect x="317" y="243" width="74" height="74" rx="9" stroke-width="2.5" opacity="0.55"/>
+<rect x="412" y="236" width="96" height="96" rx="14"/><rect x="423" y="243" width="74" height="74" rx="9" stroke-width="2.5" opacity="0.55"/>
+<rect x="40" y="342" width="230" height="96" rx="14"/><rect x="51" y="349" width="208" height="74" rx="9" stroke-width="2.5" opacity="0.55"/>
+<rect x="290" y="448" width="420" height="96" rx="14"/><rect x="301" y="455" width="398" height="74" rx="9" stroke-width="2.5" opacity="0.55"/>
+<rect x="570" y="236" width="170" height="96" rx="14"/><rect x="581" y="243" width="148" height="74" rx="9" stroke-width="2.5" opacity="0.55"/>
+<rect x="40" y="24" width="96" height="96" rx="14"/><rect x="51" y="31" width="74" height="74" rx="9" stroke-width="2.5" opacity="0.55"/>
+<path d="M 1010,240 C 1010,150 1060,104 1135,104 C 1210,104 1260,150 1260,240 L 1260,400 C 1260,486 1210,536 1135,536 C 1060,536 1010,486 1010,400 Z"/>
+<path d="M 1010,290 C 1050,304 1220,304 1260,290 M 1135,104 V 148 M 1135,232 V 300"/><rect x="1118" y="148" width="34" height="84" rx="17"/>
+<path d="M 1121,176 h 28 M 1121,190 h 28 M 1121,204 h 28" stroke-width="2.5"/><path d="M 1135,104 C 1135,62 1150,60 1150,14"/></g>
+<g font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="600" text-anchor="middle" fill="#ffffff">
+<text x="354" y="188.4" font-size="40">W</text>
+<text x="248" y="294.4" font-size="40">A</text>
+<text x="354" y="294.4" font-size="40">S</text>
+<text x="460" y="294.4" font-size="40">D</text>
+<text x="155" y="396.8" font-size="30">Left Shift</text>
+<text x="500" y="502.8" font-size="30">Space</text>
+<text x="655" y="290.8" font-size="30">Enter</text>
+<text x="88" y="80.24" font-size="34">F1</text>
+</g>
+<g font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="34" font-weight="600" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+<polyline points="354,130 354,84" fill="none" stroke="#f0605a"/>
+<text x="354" y="64" fill="#f0605a" text-anchor="middle">Move</text>
+<polyline points="88,120 88,168" fill="none" stroke="#59aef0"/>
+<text x="88" y="208" fill="#59aef0" text-anchor="middle">Port menu</text>
+<polyline points="655,236 655,84" fill="none" stroke="#5cc96b"/>
+<text x="655" y="64" fill="#5cc96b" text-anchor="middle">Start / Pause</text>
+<polyline points="155,438 155,584" fill="none" stroke="#f2d14b"/>
+<text x="155" y="622" fill="#f2d14b" text-anchor="middle">Plasma Wall</text>
+<text x="155" y="654" fill="#f2d14b" text-anchor="middle" font-size="25" font-weight="400">hold</text>
+<polyline points="500,544 500,584" fill="none" stroke="#f2d14b"/>
+<text x="500" y="622" fill="#f2d14b" text-anchor="middle">Fire</text>
+<polygon fill="#b794f6" points="1063,416 1084,402 1084,430"/>
+<polygon fill="#b794f6" points="1207,416 1186,430 1186,402"/>
+<polygon fill="#b794f6" points="1135,344 1121,365 1149,365"/>
+<polygon fill="#b794f6" points="1135,488 1149,467 1121,467"/>
+<polyline points="1070,205 930,205" fill="none" stroke="#f2d14b"/>
+<text x="914" y="205" fill="#f2d14b" text-anchor="end">Fire</text>
+<text x="914" y="237" fill="#f2d14b" text-anchor="end" font-size="25" font-weight="400">left click</text>
+<polyline points="1200,205 1340,205" fill="none" stroke="#f2d14b"/>
+<text x="1356" y="205" fill="#f2d14b" text-anchor="start">Plasma Wall</text>
+<text x="1356" y="237" fill="#f2d14b" text-anchor="start" font-size="25" font-weight="400">right click, hold</text>
+<polyline points="1135,500 1135,584" fill="none" stroke="#b794f6"/>
+<text x="1135" y="622" fill="#b794f6" text-anchor="middle">Aim</text>
+<text x="1135" y="654" fill="#b794f6" text-anchor="middle" font-size="25" font-weight="400">move the mouse</text>
+</g>
+</svg>

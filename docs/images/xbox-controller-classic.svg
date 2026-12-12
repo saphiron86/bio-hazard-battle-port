@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-790 -190 1580 850" width="1580" height="850" role="img" aria-labelledby="t">
+<title id="t">An Xbox Series controller without Twin-Stick: the left stick and D-pad move, X fires, A or B held charges the Plasma Wall, Menu is Start / Pause, View opens the port menu and Share takes a screenshot</title>
+<defs><mask id="m" maskUnits="userSpaceOnUse" x="-790" y="-190" width="1580" height="850"><rect x="-790" y="-190" width="1580" height="850" fill="#fff"/><path id="b" d="M 108,62 C 106,44 116,32 138,29 C 222,12 308,36 352,84 C 376,112 381,182 394,220 L 336,122 C 296,84 230,64 150,70 Z" fill="#000"/><use href="#b" transform="scale(-1 1)"/></mask></defs>
+<g fill="none" stroke="#ffffff" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+<path d="M 0,62 L 100,62 C 120,62 128,70 150,70 C 230,64 296,84 336,122 C 362,148 381,182 394,220 C 404,250 410,268 416,290 C 440,384 464,470 450,552 C 440,606 394,632 350,608 C 300,580 270,520 232,472 C 216,452 196,444 170,444 L 0,444"/>
+<path d="M 108,62 C 106,44 116,32 138,29 C 222,12 308,36 352,84 C 376,112 381,182 394,220"/>
+<path d="M 182,44 C 182,4 200,-12 236,-13 C 290,-14 322,10 338,90" mask="url(#m)"/>
+<g transform="scale(-1 1)">
+<path d="M 0,62 L 100,62 C 120,62 128,70 150,70 C 230,64 296,84 336,122 C 362,148 381,182 394,220 C 404,250 410,268 416,290 C 440,384 464,470 450,552 C 440,606 394,632 350,608 C 300,580 270,520 232,472 C 216,452 196,444 170,444 L 0,444"/>
+<path d="M 108,62 C 106,44 116,32 138,29 C 222,12 308,36 352,84 C 376,112 381,182 394,220"/>
+<path d="M 182,44 C 182,4 200,-12 236,-13 C 290,-14 322,10 338,90" mask="url(#m)"/>
+</g>
+<circle cx="0" cy="122" r="34"/>
+<circle cx="-62" cy="205" r="19"/><rect x="-71" y="-4" width="11" height="9" transform="translate(0 201)" stroke-width="3"/><path d="M -66,209 v 4 h 12 v -10 h -5" stroke-width="3"/>
+<circle cx="62" cy="205" r="19"/><path d="M 53,198 h 18 M 53,205 h 18 M 53,212 h 18" stroke-width="3"/>
+<rect x="-20" y="246" width="40" height="22" rx="11"/><path d="M 0,261 v -9 m -4,4 l 4,-4 l 4,4" stroke-width="2.5"/>
+<circle cx="-250" cy="205" r="64"/><circle cx="-250" cy="205" r="45"/>
+<circle cx="140" cy="345" r="64"/><circle cx="140" cy="345" r="45"/>
+<circle cx="-140" cy="345" r="72"/><path d="M -160,287 h 40 v 38 h 38 v 40 h -38 v 38 h -40 v -38 h -38 v -40 h 38 Z"/>
+<circle cx="250" cy="143" r="31"/>
+<circle cx="312" cy="205" r="31"/>
+<circle cx="250" cy="267" r="31"/>
+<circle cx="188" cy="205" r="31"/>
+</g>
+<g font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="32" font-weight="600" text-anchor="middle" fill="#ffffff">
+<text x="250" y="154">Y</text>
+<text x="312" y="216">B</text>
+<text x="250" y="278">A</text>
+<text x="188" y="216">X</text>
+</g>
+<g font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="23" font-weight="600" text-anchor="middle" fill="#ffffff">
+<text x="250" y="17">RT</text>
+<text x="-250" y="17">LT</text>
+<text x="252" y="63">RB</text>
+<text x="-252" y="63">LB</text>
+</g>
+<g font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="34" font-weight="600" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+<polygon fill="#f0605a" points="-287,205 -273.5,196 -273.5,214"/>
+<polygon fill="#f0605a" points="-213,205 -226.5,214 -226.5,196"/>
+<polygon fill="#f0605a" points="-250,168 -259,181.5 -241,181.5"/>
+<polygon fill="#f0605a" points="-250,242 -241,228.5 -259,228.5"/>
+<polygon fill="#f0605a" points="-192,345 -177,335 -177,355"/>
+<polygon fill="#f0605a" points="-88,345 -103,355 -103,335"/>
+<polygon fill="#f0605a" points="-140,293 -150,308 -130,308"/>
+<polygon fill="#f0605a" points="-140,397 -130,382 -150,382"/>
+<polyline points="-314,205 -490,205" fill="none" stroke="#f0605a"/>
+<text x="-506" y="217" fill="#f0605a" text-anchor="end">Move</text>
+<polyline points="-140,417 -140,520" fill="none" stroke="#f0605a"/>
+<text x="-140" y="560" fill="#f0605a" text-anchor="middle">Move</text>
+<polyline points="-62,186 -62,-96" fill="none" stroke="#59aef0"/>
+<text x="-46" y="-114" fill="#59aef0" text-anchor="end">Port menu</text>
+<polyline points="62,186 62,-96" fill="none" stroke="#5cc96b"/>
+<text x="46" y="-114" fill="#5cc96b" text-anchor="start">Start / Pause</text>
+<polyline points="0,268 0,590" fill="none" stroke="#59aef0"/>
+<text x="0" y="630" fill="#59aef0" text-anchor="middle">Screenshot</text>
+<polyline points="188,174 188,97 490,97" fill="none" stroke="#f2d14b"/>
+<text x="506" y="109" fill="#f2d14b" text-anchor="start">Fire</text>
+<text x="506" y="141" fill="#f2d14b" text-anchor="start" font-size="25" font-weight="400">Genesis A</text>
+<polyline points="343,205 490,205" fill="none" stroke="#f2d14b"/>
+<text x="506" y="217" fill="#f2d14b" text-anchor="start">Plasma Wall</text>
+<text x="506" y="249" fill="#f2d14b" text-anchor="start" font-size="25" font-weight="400">hold (Genesis C)</text>
+<polyline points="250,298 250,320 490,320" fill="none" stroke="#f2d14b"/>
+<text x="506" y="332" fill="#f2d14b" text-anchor="start">Plasma Wall</text>
+<text x="506" y="364" fill="#f2d14b" text-anchor="start" font-size="25" font-weight="400">hold (Genesis B)</text>
+</g>
+</svg>

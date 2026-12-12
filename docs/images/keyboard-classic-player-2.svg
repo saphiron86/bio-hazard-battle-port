@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 20 1580 450" width="1580" height="450" role="img" aria-labelledby="t">
+<title id="t">Player 2's keys without Twin-Stick: W, A, S and D move, F fires, G or H held charges the Plasma Wall and Tab is Start / Pause</title>
+<g fill="none" stroke="#ffffff" stroke-width="5">
+<rect x="400" y="130" width="150" height="96" rx="14"/><rect x="411" y="137" width="128" height="74" rx="9" stroke-width="2.5" opacity="0.55"/>
+<rect x="666" y="130" width="96" height="96" rx="14"/><rect x="677" y="137" width="74" height="74" rx="9" stroke-width="2.5" opacity="0.55"/>
+<rect x="560" y="236" width="96" height="96" rx="14"/><rect x="571" y="243" width="74" height="74" rx="9" stroke-width="2.5" opacity="0.55"/>
+<rect x="666" y="236" width="96" height="96" rx="14"/><rect x="677" y="243" width="74" height="74" rx="9" stroke-width="2.5" opacity="0.55"/>
+<rect x="772" y="236" width="96" height="96" rx="14"/><rect x="783" y="243" width="74" height="74" rx="9" stroke-width="2.5" opacity="0.55"/>
+<rect x="878" y="236" width="96" height="96" rx="14"/><rect x="889" y="243" width="74" height="74" rx="9" stroke-width="2.5" opacity="0.55"/>
+<rect x="984" y="236" width="96" height="96" rx="14"/><rect x="995" y="243" width="74" height="74" rx="9" stroke-width="2.5" opacity="0.55"/>
+<rect x="1090" y="236" width="96" height="96" rx="14"/><rect x="1101" y="243" width="74" height="74" rx="9" stroke-width="2.5" opacity="0.55"/>
+</g>
+<g font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="600" text-anchor="middle" fill="#ffffff">
+<text x="475" y="184.8" font-size="30">Tab</text>
+<text x="714" y="188.4" font-size="40">W</text>
+<text x="608" y="294.4" font-size="40">A</text>
+<text x="714" y="294.4" font-size="40">S</text>
+<text x="820" y="294.4" font-size="40">D</text>
+<text x="926" y="294.4" font-size="40">F</text>
+<text x="1032" y="294.4" font-size="40">G</text>
+<text x="1138" y="294.4" font-size="40">H</text>
+</g>
+<g font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="34" font-weight="600" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+<polyline points="926,332 926,354 882,354 882,382" fill="none" stroke="#f2d14b"/>
+<text x="882" y="420" fill="#f2d14b" text-anchor="middle">Fire</text>
+<text x="882" y="452" fill="#f2d14b" text-anchor="middle" font-size="25" font-weight="400">Genesis A</text>
+<polyline points="1032,332 1032,354 1138,354 1138,332" fill="none" stroke="#f2d14b"/>
+<polyline points="1085,354 1085,382" fill="none" stroke="#f2d14b"/>
+<text x="1085" y="420" fill="#f2d14b" text-anchor="middle">Plasma Wall</text>
+<text x="1085" y="452" fill="#f2d14b" text-anchor="middle" font-size="25" font-weight="400">hold (Genesis B, C)</text>
+<polyline points="475,130 475,84" fill="none" stroke="#5cc96b"/>
+<text x="475" y="64" fill="#5cc96b" text-anchor="middle">Start / Pause</text>
+<polyline points="714,130 714,84" fill="none" stroke="#f0605a"/>
+<text x="714" y="64" fill="#f0605a" text-anchor="middle">Move</text>
+</g>
+</svg>

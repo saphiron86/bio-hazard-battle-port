@@ -1,0 +1,16 @@
+# Known addresses: <hex address> <name> [code|data|label]
+# Code labels seed the tracer in tools/trace.py; a label names code inside a traced function (a
+# jump target), with no seed; all names are used by tools/disasm.py.
+
+# Vectors
+000200 ErrorTrap code           # bus error .. IRQ 5 and the traps: hang here (bra.s to itself)
+000202 NullInt code             # IRQ 7: rte
+000204 EntryPoint code          # reset: Sega boot code (TMSS, VDP/Z80/PSG init)
+007BB8 VInt code                # IRQ 6; IRQ 4 (HInt) points at an rte in RAM, $FFFF06
+
+# Text
+010AF6 PrintInline code         # prints the string that follows the call (tracer.txt: inline)
+0107CC WriteVramInline code     # writes the tile data that follows the call to VRAM (tracer.txt: inline)
+
+# Sound
+0F9000 SoundCommand code        # the 68000 sound driver: d0 = sound ID
