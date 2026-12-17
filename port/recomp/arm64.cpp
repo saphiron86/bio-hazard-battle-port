@@ -136,7 +136,8 @@ public:
     Emitter(uint32_t temps, bool trace, const std::map<uint32_t, size_t>& slot_of, std::vector<CoiNativeFn>& slots)
         : frame((4 * temps + 15) & ~15u), trace(trace), slot_of(slot_of), slots(slots)
     {
-        if (frame >= 4096)
+        // The temps are reached with 32-bit loads and stores, whose offsets go to 16380.
+        if (frame >= 16384)
             throw std::runtime_error("arm64: the frame is too big");
     }
 
@@ -156,7 +157,7 @@ public:
         // Entry: c in x19, the frame; at != 0 resumes there.
         a.op(0xA9BF7BFD);                                   // stp x29, x30, [sp, #-16]!
         a.op(0xA9BF53F3);                                   // stp x19, x20, [sp, #-16]!
-        a.sub_imm(SP, SP, frame, true);
+        adjust_sp(false);
         a.mov64(X19, W0);
         const Asm::Fix to_entry = a.cbz(W1);
         a.mov32(W0, W1);
@@ -205,7 +206,7 @@ public:
         const size_t exit0 = a.pos();
         a.movz(W0, 0, 0, false);
         const size_t exit = a.pos();
-        a.add_imm(SP, SP, frame, true);
+        adjust_sp(true);
         a.op(0xA8C153F3);                                   // ldp x19, x20, [sp], #16
         a.op(0xA8C17BFD);                                   // ldp x29, x30, [sp], #16
         a.op(0xD65F03C0);                                   // ret
@@ -259,6 +260,16 @@ private:
     bool stored = false;
 
     static int32_t slot(uint32_t t) { return 4 * int32_t(t); }
+
+    // sp moved by the frame: up to 4095 in one instruction, the rest in 4 KB steps (12 bits shifted).
+    void adjust_sp(bool up)
+    {
+        const uint32_t high = frame >> 12, low = frame & 0xFFF;
+        if (high)
+            a.op((up ? 0x91400000u : 0xD1400000u) | high << 10 | uint32_t(SP) << 5 | uint32_t(SP));
+        if (low || !high)
+            up ? a.add_imm(SP, SP, low, true) : a.sub_imm(SP, SP, low, true);
+    }
 
     // Loads go into the other registers first and w0 last, so w0 still holds what it held.
     void load(int r, const Val& v)

@@ -11,7 +11,8 @@
 
 // The settings the Mode menu switches together (as CoI's Quick Settings): Widescreen (the Wide
 // Play Area comes with it), No Slowdown, Twin-Stick, Smooth Scrolling, Extra Sound Channels,
-// Surround, Clear FM, Clean PSG and Model 1 Low-Pass (on in Classic only: the console's sound).
+// Surround, Clear FM, Clean PSG, Model 1 Low-Pass (on in Classic only: the console's sound), Smooth Animations,
+// Lighting Effects and Dark Cave.
 // The upscalers, scanlines, the CRT shader and the volumes are free in every mode.
 struct Look {
     bool widescreen = true;
@@ -23,11 +24,15 @@ struct Look {
     bool clear_fm = true;
     bool clean_psg = true;
     bool low_pass = false;
+    bool smooth_enemies = true;
+    bool lighting = true;
+    bool dark_cave = true;
     bool operator==(const Look& o) const
     {
         return widescreen == o.widescreen && no_slowdown == o.no_slowdown && smooth_scroll == o.smooth_scroll
             && extra_channels == o.extra_channels && surround == o.surround && twin_stick == o.twin_stick
-            && clear_fm == o.clear_fm && clean_psg == o.clean_psg && low_pass == o.low_pass;
+            && clear_fm == o.clear_fm && clean_psg == o.clean_psg && low_pass == o.low_pass
+            && smooth_enemies == o.smooth_enemies && lighting == o.lighting && dark_cave == o.dark_cave;
     }
     bool operator!=(const Look& o) const { return !(*this == o); }
 };
@@ -51,6 +56,9 @@ struct Settings {
     Cheats cheats;              // the Cheats menu
     bool no_slowdown = true;    // Enhancements > Gameplay > No Slowdown
     bool smooth_scroll = true;  // Enhancements > Graphics > Smooth Scrolling (with the GPU renderer)
+    bool smooth_enemies = true; // Enhancements > Graphics > Smooth Animations (smooth_enemies.h)
+    bool lighting = true;       // Enhancements > Graphics > Lighting Effects (lights.h; the GPU renderer's only)
+    bool dark_cave = true;      // Enhancements > Graphics > Dark Cave (stage 4 in the dark; lights.h)
     bool twin_stick = true;     // Enhancements > Gameplay > Twin-Stick (main.cpp's kTwinStickPatches)
     bool clear_fm = true;       // Enhancements > Audio > Clear FM, Clean PSG, Model 1 Low-Pass (sound.h)
     bool clean_psg = true;

@@ -2,6 +2,7 @@
 // settings window, frame counter and controller handling, with the menus and items this port
 // has so far (Game, Video, Enhancements > Graphics, Debug).
 #include "menu.h"
+#include "touch.h"
 #include "stages.h"
 
 #include <algorithm>
@@ -69,7 +70,13 @@ void draw_hint()
         return;
     const float fade = std::min(1.0f, (float)(g_hint.until - now) / 500.0f);
     const ImGuiViewport* view = ImGui::GetMainViewport();
-    ImGui::SetNextWindowPos(ImVec2(view->Pos.x + 8.0f, view->Pos.y + 8.0f), ImGuiCond_Always);
+    SDL_Rect safe;                                  // clear of a phone's camera cut-out
+    float left = view->Pos.x + 8.0f, top = view->Pos.y + 8.0f;
+    if (SDL_GetWindowSafeArea(g_menu_window, &safe) && safe.w > 0) {
+        left = std::max(left, (float)safe.x + 8.0f);
+        top = std::max(top, (float)safe.y + 8.0f);
+    }
+    ImGui::SetNextWindowPos(ImVec2(left, top), ImGuiCond_Always);
     ImGui::SetNextWindowBgAlpha(0.7f * fade);
     ImGui::PushStyleVar(ImGuiStyleVar_Alpha, fade);
     const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize
@@ -199,7 +206,11 @@ void menu_init(SDL_Window* window, SDL_GLContext gl_context)
     apply_scale(0);
 
     ImGui_ImplSDL3_InitForOpenGL(window, gl_context);
+#ifdef __ANDROID__
+    ImGui_ImplOpenGL3_Init("#version 300 es");     // OpenGL ES 3.0
+#else
     ImGui_ImplOpenGL3_Init("#version 330 core");
+#endif
     ImGui_ImplSDL3_SetGamepadMode(ImGui_ImplSDL3_GamepadMode_AutoAll);   // any connected pad
 }
 
@@ -312,6 +323,22 @@ MenuChoice menu_frame(const MenuState& state)
             index++;
             return open;
         };
+#ifdef __ANDROID__
+        // A phone's rounded corners cut into the bar's left end, where "Game" was hard to tap:
+        // the menus start two characters in (past the safe area's left edge too). Only with a
+        // touch screen (a TV has square corners). As CoI's.
+        {
+            int touches = 0;
+            SDL_free(SDL_GetTouchDevices(&touches));
+            if (touches > 0) {
+                float left = ImGui::GetFontSize() * 2.0f;
+                SDL_Rect safe;
+                if (SDL_GetWindowSafeArea(g_menu_window, &safe) && safe.w > 0)
+                    left += (float)safe.x;
+                ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), left));
+            }
+        }
+#endif
         if (begin_menu("Game")) {
             if (ImGui::MenuItem("Reset", "Ctrl+R"))
                 choice.action = MenuAction::Reset;
@@ -507,8 +534,30 @@ MenuChoice menu_frame(const MenuState& state)
                                                  : "The backgrounds and everything moving with them scroll in even steps,\n"
                                                    "using fractions of a pixel, instead of the game's uneven whole-pixel\n"
                                                    "steps.");
+                if (ImGui::MenuItem("Smooth Animations", nullptr, state.smooth_enemies && gpu, gpu))
+                    choice.action = MenuAction::ToggleSmoothEnemies;
+                if (!gpu)
+                    ImGui::SetItemTooltip("Needs the GPU renderer (Debug > GPU Renderer).");
+                else
+                    ImGui::SetItemTooltip("Large enemies the game animates with a few drawings (the rail gunners,\n"
+                                          "centipedes, palm trees, dragonflies, winged worms, the finned serpent and\n"
+                                          "the crab-walker) move with a new pose every frame, made from the game's\n"
+                                          "own drawings. The crab-walker is shown 4 frames late to glide between steps.");
+                if (ImGui::MenuItem("Lighting Effects", nullptr, state.lighting && gpu, gpu))
+                    choice.action = MenuAction::ToggleLighting;
+                ImGui::SetItemTooltip("%s", !gpu ? "Needs the GPU renderer (Debug > GPU Renderer)."
+                                                 : "Shots and bullets glow in their own colours and light up what is\n"
+                                                   "round them; explosions flash and throw sparks and embers; the\n"
+                                                   "Bioship glows with heat as it falls through the atmosphere in stage 1;\n"
+                                                   "creatures and crystals glow softly, stage 4's crystal caves too;\n"
+                                                   "a beaten boss goes out in a blaze.");
+                if (ImGui::MenuItem("Dark Cave", nullptr, state.dark_cave && gpu, gpu))
+                    choice.action = MenuAction::ToggleDarkCave;
+                ImGui::SetItemTooltip("%s", !gpu ? "Needs the GPU renderer (Debug > GPU Renderer)."
+                                                 : "Stage 4's caves are dark: lit by the Bioship's own light, the Power\n"
+                                                   "Star, shots and explosions."); 
                 ImGui::Separator();
-                if (ImGui::BeginMenu("Upscaler", !state.crt->enabled)) {
+                if (ImGui::BeginMenu("Upscaler", !state.crt->enabled && gpu)) {
                     for (int scale : {1, 2, 3, 4}) {
                         char label[8];
                         std::snprintf(label, sizeof(label), scale > 1 ? "HQ%dx" : "Off", scale);
@@ -536,7 +585,8 @@ MenuChoice menu_frame(const MenuState& state)
                     ImGui::EndDisabled();
                     ImGui::EndMenu();
                 }
-                ImGui::SetItemTooltip("%s", state.crt->enabled ? "Turn the CRT shader off to use hqx."
+                ImGui::SetItemTooltip("%s", !gpu ? "Needs the GPU renderer (Debug > GPU Renderer)."
+                                            : state.crt->enabled ? "Turn the CRT shader off to use hqx."
                                                                : "hqx: smooths the pixel art's edges and diagonals at 2, 3 or 4 times the size.");
                 if (ImGui::BeginMenu("Scanlines", !state.crt->enabled)) {
                     for (int percent : {0, 25, 50, 75, 100}) {
@@ -629,6 +679,11 @@ MenuChoice menu_frame(const MenuState& state)
                  "The Power Star's weapon is always at full power, as after three Energy Seeds\n"
                  "of its colour.");
             item("Infinite Continues", c.infinite_continues, "Continuing doesn't use up continues.");
+            item("Rapid Fire", c.rapid_fire,
+                 "Holding the autofire button (A, or the right trigger with Twin-Stick) fires four\n"
+                 "times as fast, and every weapon may have four times as many shots on screen.");
+            item("Fast Movement", c.fast_movement, "Every Bioship flies 1.5 times as fast.");
+            item("Fast Plasma Wall Charge", c.fast_charge, "The Plasma Wall charges fully in a sixth of a second instead of 1.3 seconds.");
             ImGui::EndMenu();
         }
         // Debug stays the last menu.
@@ -681,11 +736,27 @@ MenuChoice menu_frame(const MenuState& state)
             ImGui::SetItemTooltip("Opens the folder that holds settings.ini and the save states.");
             ImGui::EndMenu();
         }
-        // At the right: how to close.
+        // At the right, inside the safe area (clear of a phone's camera cutout): with the touch
+        // controls showing, an X to tap (Back is an edge swipe away); otherwise how to close.
+        float right = ImGui::GetWindowWidth();
+        SDL_Rect safe;
+        if (SDL_GetWindowSafeArea(g_menu_window, &safe) && safe.w > 0)
+            right = std::min(right, (float)(safe.x + safe.w));
         const float spacing = ImGui::GetStyle().ItemSpacing.x * 2;
-        const char* hint = "F1 to close";
-        ImGui::SameLine(ImGui::GetWindowWidth() - ImGui::CalcTextSize(hint).x - spacing);
-        ImGui::TextDisabled("%s", hint);
+        if (touch_shown()) {
+            const ImVec2 size(ImGui::GetFrameHeight() * 2.5f, ImGui::GetFrameHeight());
+            ImGui::SameLine(right - size.x - spacing);
+            if (ImGui::Button("X##close", size))
+                menu_toggle();
+        } else {
+#ifdef __ANDROID__
+            const char* hint = "Back to close";
+#else
+            const char* hint = "F1 to close";
+#endif
+            ImGui::SameLine(right - ImGui::CalcTextSize(hint).x - spacing);
+            ImGui::TextDisabled("%s", hint);
+        }
         ImGui::EndMainMenuBar();
     }
     if (g_open && g_crt_window && crt_settings_window(*state.crt))
@@ -696,7 +767,11 @@ MenuChoice menu_frame(const MenuState& state)
     if (*state.show_fps || show_camera) {
         const ImGuiViewport* view = ImGui::GetMainViewport();
         const float top = view->Pos.y + (g_open ? ImGui::GetFrameHeight() : 0.0f) + 6.0f;
-        ImGui::SetNextWindowPos(ImVec2(view->Pos.x + view->Size.x - 6.0f, top), ImGuiCond_Always, ImVec2(1.0f, 0.0f));
+        float right = view->Pos.x + view->Size.x - 6.0f;
+        SDL_Rect safe;                              // clear of a phone's camera cut-out
+        if (SDL_GetWindowSafeArea(g_menu_window, &safe) && safe.w > 0)
+            right = std::min(right, (float)(safe.x + safe.w) - 6.0f);
+        ImGui::SetNextWindowPos(ImVec2(right, top), ImGuiCond_Always, ImVec2(1.0f, 0.0f));
         ImGui::SetNextWindowBgAlpha(0.5f);
         const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize
                                      | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing
@@ -714,6 +789,8 @@ MenuChoice menu_frame(const MenuState& state)
     }
     draw_hint();
     draw_notices();
+    if (!g_open)
+        touch_draw();                               // (the touch controls, behind the notices; not with the menu open)
     ImGui::Render();
     return choice;
 }

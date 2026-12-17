@@ -6,10 +6,13 @@ manual/
 # The icon's source art (the user's own): only the icons made from it are committed
 /icon/
 *.bin
+# Smooth Animations' motion data (tools/smooth_motion.py): how pixels move, no game pixels
+!config/smooth_motion.bin
 *.wav
 *.bmp
 *.png
 !port/icon/*.png
+!android/app/src/main/res/**/*.png
 build/
 
 # Third-party libraries, fetched by tools/fetch_deps.py
@@ -34,3 +37,9 @@ tools/bin/
 .claude/
 .sass-cache/
 .jekyll-cache/
+
+# Android: the SDK's location, the release key's passwords and Gradle's output
+android/local.properties
+android/keystore.properties
+android/.gradle/
+android/app/.cxx/

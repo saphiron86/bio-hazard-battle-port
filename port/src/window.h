@@ -10,6 +10,7 @@
 #include "cheats.h"
 
 struct LayeredFrame;
+struct GlowOverlay;
 class Surround;
 
 struct WindowHost {
@@ -58,6 +59,13 @@ struct WindowHost {
     // Enhancements > Graphics > Smooth Scrolling (only asked for with the GPU renderer); and the
     // texels per game pixel across the last frame run had (4 with it on, else 1).
     std::function<void(bool)> set_smooth_scroll;
+    std::function<void(bool)> set_smooth_enemies;   // Enhancements > Graphics > Smooth Animations
+    std::function<void(bool)> set_glow;             // Enhancements > Graphics > Lighting Effects (lights.h)
+    std::function<void(bool)> set_dark_cave;        // Enhancements > Graphics > Dark Cave (lights.h)
+    // The glow's composite: by the GPU renderer into its picture (`bake`: the CRT shader's way),
+    // or by the display after upscaling, from glow_overlay (after frame_texture each frame).
+    std::function<void(bool bake)> set_glow_bake;
+    std::function<void(GlowOverlay&)> glow_overlay;
     std::function<int()> picture_scale;
     // Smooth Scrolling with an upscaler (hqx, cleanEdge; set before each frame): frames are drawn
     // as layers at whole pixels instead of the flat picture, and layered_frame gives the last

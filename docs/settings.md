@@ -53,7 +53,7 @@ F12, or the Share button on a controller, saves a picture of the game as a PNG f
 ## Mode
 
 **Modern** (F2)
-: The game updated: Widescreen, No Slowdown, Twin-Stick, Smooth Scrolling, Extra Sound Channels, Surround, Clear FM and Clean PSG. This is the mode on first launch.
+: The game updated: Widescreen, No Slowdown, Twin-Stick, Smooth Scrolling, Smooth Animations, Lighting Effects, Dark Cave, Extra Sound Channels, Surround, Clear FM and Clean PSG. This is the mode on first launch.
 
 **Classic** (F3)
 : The original game, as on the console: 4:3, slowdown included, the Power Star trailing the ship, in stereo, with effects taking the music's channels, through the first console's output filter (Model 1 Low-Pass).
@@ -98,8 +98,17 @@ The upscalers, scanlines, the CRT shader, the volumes and the cheats are yours t
 **Smooth Scrolling**
 : The backgrounds, and everything moving with them, scroll in even steps using fractions of a pixel, instead of the game's uneven whole-pixel steps. Needs the GPU renderer.
 
+**Smooth Animations**
+: Some large enemies get a new pose every frame instead of a new drawing every few frames: the rail gunner's barrel, the giant centipedes, the spinning palm trees, the dragonflies, the winged worms, stage 7's winged worm, the finned serpent and the crab-walker. Only the picture changes; the game plays the same. Needs the GPU renderer. See [Smooth animations](graphics.md#smooth-animations).
+
+**Lighting Effects**
+: Shots and bullets glow in their own colours and light up what is round them; explosions flash and throw sparks that cool to embers; in stage 1 the Bioship glows with the heat of its fall through the atmosphere; jellyfish, see-through fish and crystals glow softly, and stage 4's crystal caves glow in their own changing colours, with glints on the crystals' points; a beaten boss goes out in a blaze of light and sparks. Only the picture changes; the game plays the same. Needs the GPU renderer.
+
+**Dark Cave**
+: Stage 4's caves are dark, lit by a light round the Bioship, the Power Star, the shots and explosions, with a faint light on every enemy so none is hidden. Needs the GPU renderer.
+
 **Upscaler**
-: Off, HQ2x, HQ3x, HQ4x or cleanEdge. HQ2x to HQ4x use Maxim Stepin's hqx filter, which redraws the pixel art at 2, 3 or 4 times the size with smoothed edges and diagonals. cleanEdge is torcado's filter, which keeps the art's hard edges and redraws its diagonals and slopes as clean lines; **Line Width** makes those lines thinner or bolder. Used only while the CRT shader is off.
+: Off, HQ2x, HQ3x, HQ4x or cleanEdge. HQ2x to HQ4x use Maxim Stepin's hqx filter, which redraws the pixel art at 2, 3 or 4 times the size with smoothed edges and diagonals. cleanEdge is torcado's filter, which keeps the art's hard edges and redraws its diagonals and slopes as clean lines; **Line Width** makes those lines thinner or bolder. Used only while the CRT shader is off, and needs the GPU renderer.
 
 **Scanlines**
 : Off, 25%, 50%, 75% or 100%: dark lines between the game's lines, without the CRT shader's other effects. Used only while the CRT shader is off.
@@ -140,6 +149,15 @@ The cheats never apply in the attract demo.
 **Infinite Continues**
 : Continuing doesn't use up continues.
 
+**Rapid Fire**
+: Holding the autofire button (A, or the right trigger with Twin-Stick) fires four times as fast, and every weapon may have four times as many shots on screen. The Spin and Seeker Lasers still fire one beam at a time. With No Slowdown the game keeps full speed; in Classic, busy scenes slow down more.
+
+**Fast Movement**
+: Every Bioship flies 1.5 times as fast.
+
+**Fast Plasma Wall Charge**
+: The Plasma Wall charges fully in a sixth of a second instead of 1.3 seconds.
+
 ## Debug
 
 **Stage Select**
@@ -155,7 +173,7 @@ The cheats never apply in the attract demo.
 : Shows the stage and where its camera is in the level, in the top right corner. Useful for reporting where something went wrong.
 
 **GPU Renderer**
-: On by default. Draws the console's picture on the graphics card instead of the CPU: the same picture, with less work for the CPU.
+: On by default. Draws the console's picture on the graphics card instead of the CPU: the same picture, with less work for the CPU. Smooth Scrolling, Smooth Animations, Lighting Effects, Dark Cave and the upscalers need it.
 
 **Open Settings Folder**
 : Opens the folder that holds `settings.ini`, the save states (`states`) and the screenshots (`screenshots`): `%APPDATA%\BioHazardBattle\Port`. Delete `settings.ini` to go back to the defaults.

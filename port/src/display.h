@@ -24,6 +24,15 @@ struct CrtSettings {
 };
 
 // A frame split into layers, for hqx with smooth scrolling (see display.cpp).
+// The glow (lights.h) laid over the picture after it is upscaled: the GPU renderer's light
+// buffer (game pixels across the picture, 224 lines; 0: none), the HUD's first line (left
+// unlit), and the composite's gain, darkness and ambient (gpu_vdp.h).
+struct GlowOverlay {
+    unsigned texture = 0;
+    int hud_top = 224;
+    float gain = 1.0f, darkness = 0.0f, ambient = 1.0f;
+};
+
 struct LayeredFrame {
     static constexpr int kLayers = 8;
     // Plane B low, plane A low, sprites low, plane B high, plane A high, the second sprites
@@ -96,6 +105,9 @@ public:
     // When set, draw() takes the frame from this texture (RGBA, the size draw is given) instead
     // of uploading `pixels` (--gpu-vdp: the GPU drew the frame).
     unsigned source_texture = 0;
+    // When its texture is set, draw() (sharp pixels, hqx, cleanEdge; not the CRT shader) and
+    // draw_layers() lay this glow over the picture.
+    GlowOverlay glow;
     // The source texture's size when it isn't the size draw is given (an art pack's picture,
     // 4 texels a game pixel each way); 0 = the same.
     int source_width = 0, source_height = 0;

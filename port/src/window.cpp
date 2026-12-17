@@ -31,6 +31,7 @@
 // game as it was saved (slotN.ppm, Save Slot's tooltips). What happened shows as a notice.
 // Screenshots (F12, Share; remappable): screenshots/ in the settings folder (screenshot.h).
 #include "window.h"
+#include "frame_timing.h"
 #include "stages.h"
 
 #include "bindings.h"
@@ -44,6 +45,13 @@
 #include "settings.h"
 #include "update_check.h"
 #include "surround.h"
+#include "touch.h"
+#ifdef __ANDROID__
+#include "android_pacing.h"
+#endif
+#if defined(__linux__) && !defined(__ANDROID__)
+#include "icon_data.h"
+#endif
 
 #include <SDL3/SDL.h>
 
@@ -60,7 +68,11 @@ namespace {
 
 constexpr int kHeight = 224;
 constexpr int kSlots = 5;
+#ifdef __ANDROID__
+constexpr const char* kMenuHint = "Tap the menu button or press Back to open the Menu";
+#else
 constexpr const char* kMenuHint = "Press F1 to open the Menu";
+#endif
 
 std::string state_path(int slot)
 {
@@ -107,6 +119,12 @@ struct Pads {
 
 int run_window(WindowHost& host)
 {
+#ifdef __ANDROID__
+    // Landscape only, either way up, and always fullscreen. Back (the gesture or button) opens
+    // and closes the menu instead of closing the app (as CoI's).
+    SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+    SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
+#endif
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD)) {
         std::fprintf(stderr, "SDL: %s\n", SDL_GetError());
         return 1;
@@ -180,9 +198,16 @@ int run_window(WindowHost& host)
 
     // OpenGL 3.3 core: the display draws the frame (through the CRT shader when it is on)
     // and the menu draws over it at the window's own resolution.
+#ifdef __ANDROID__
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);       // OpenGL ES 3.0
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+    settings.fullscreen = true;
+#else
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+#endif
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
     SDL_Window* window = SDL_CreateWindow("Bio-Hazard Battle", (settings.widescreen ? 400 : 320) * 3, kHeight * 3,
                                           SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE
@@ -193,6 +218,17 @@ int run_window(WindowHost& host)
         return 1;
     }
     SDL_GL_MakeCurrent(window, gl);
+#ifdef __ANDROID__
+    android_pacing_init(window);
+#endif
+    touch_init(window);
+#if defined(__linux__) && !defined(__ANDROID__)
+    // The window's icon (Windows takes it from bhb.exe): icon/bhb.png, built in by CMakeLists.txt.
+    if (SDL_Surface* icon = SDL_LoadPNG_IO(SDL_IOFromConstMem(kIconPng, sizeof(kIconPng)), true)) {
+        SDL_SetWindowIcon(window, icon);
+        SDL_DestroySurface(icon);
+    }
+#endif
     bool vsync_on = settings.vsync && SDL_GL_SetSwapInterval(1);
     if (!vsync_on)
         SDL_GL_SetSwapInterval(0);
@@ -203,11 +239,26 @@ int run_window(WindowHost& host)
     }
     menu_init(window, gl);
     bool gpu_running = settings.gpu_renderer && host.set_gpu_renderer && host.set_gpu_renderer(true);
+    std::printf("GPU renderer: %s\n", gpu_running ? "on" : settings.gpu_renderer ? "failed (the CPU's draws)" : "off");
     auto apply_smooth_scroll = [&] {                // (the GPU renderer's only: CPU stays whole pixels)
         if (host.set_smooth_scroll)
             host.set_smooth_scroll(settings.smooth_scroll && gpu_running);
     };
     apply_smooth_scroll();
+    auto apply_smooth_enemies = [&] {               // (likewise: visual enhancements are the GPU's)
+        if (host.set_smooth_enemies)
+            host.set_smooth_enemies(settings.smooth_enemies && gpu_running);
+    };
+    auto apply_glow = [&] {                         // (likewise: Lighting Effects and Dark Cave)
+        if (host.set_glow)
+            host.set_glow(settings.lighting && gpu_running);
+        if (host.set_dark_cave)
+            host.set_dark_cave(settings.dark_cave && gpu_running);
+    };
+    apply_glow();
+    // The upscaler (hqx, cleanEdge) as shown: off while the CPU draws (the setting is kept).
+    auto shown_hqx = [&] { return gpu_running ? settings.hqx : 1; };
+    apply_smooth_enemies();
     unsigned gpu_texture = 0;                       // the GPU renderer's last frame
     bool layers_failed = false;                     // draw_layers couldn't (no hqx or cleanEdge program)
     menu_hint(kMenuHint, 5.0);
@@ -417,6 +468,30 @@ int run_window(WindowHost& host)
             return -1;
         return item;
     };
+    // A left click (or, on a touch screen, a tap outside a stage that is on no control) on the
+    // game's screens, Twin-Stick: Start on the logo, the title or the demo; a menu's item
+    // picked; Player Select's ship chosen. (Options' rows: a left click steps the row on.)
+    auto left_click = [&](float mx, float my) {
+        if (!twin_on())
+            return;
+        if (host.attract && host.attract() && !menu_open())
+            presses.push_back(BTN_START);
+        else if (const int item = game_menu_item(mx, my); item >= 0) {
+            host.game_menu_pick(item);
+            presses.push_back(BTN_A);
+        } else if (const int ship = ship_box(mx, my); ship >= 0) {
+            ship_target = ship;
+            click_at_target({BTN_A});
+        } else if (const int row = options_row(mx, my); row >= 0) {
+            options_target = row;
+            if (row == 3)
+                click_at_target({BTN_A});
+            else if (row == 2)
+                click_at_target({BTN_RIGHT, BTN_A});
+            else
+                click_at_target({BTN_RIGHT});
+        }
+    };
     auto fullscreen = [&] { return (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0; };
     bool running = true;
     auto act = [&](const MenuChoice& choice) {
@@ -433,6 +508,9 @@ int run_window(WindowHost& host)
         case MenuAction::ToggleNoSlowdown:
         case MenuAction::ToggleTwinStick:
         case MenuAction::ToggleSmoothScroll:
+        case MenuAction::ToggleSmoothEnemies:
+        case MenuAction::ToggleLighting:
+        case MenuAction::ToggleDarkCave:
         case MenuAction::ToggleExtraChannels:
         case MenuAction::ToggleSurround:
         case MenuAction::ToggleClearFm:
@@ -447,6 +525,12 @@ int run_window(WindowHost& host)
                 settings.twin_stick = !settings.twin_stick;
             else if (choice.action == MenuAction::ToggleSmoothScroll)
                 settings.smooth_scroll = !settings.smooth_scroll;
+            else if (choice.action == MenuAction::ToggleSmoothEnemies)
+                settings.smooth_enemies = !settings.smooth_enemies;
+            else if (choice.action == MenuAction::ToggleLighting)
+                settings.lighting = !settings.lighting;
+            else if (choice.action == MenuAction::ToggleDarkCave)
+                settings.dark_cave = !settings.dark_cave;
             else if (choice.action == MenuAction::ToggleExtraChannels)
                 settings.extra_channels = !settings.extra_channels;
             else if (choice.action == MenuAction::ToggleSurround)
@@ -468,6 +552,8 @@ int run_window(WindowHost& host)
                 settings.mode = (int)Mode::Custom;  // one of its settings changed by hand
             }
             apply_smooth_scroll();
+            apply_smooth_enemies();
+            apply_glow();
             if (host.set_no_slowdown)
                 host.set_no_slowdown(settings.no_slowdown);
             if (host.set_widescreen)
@@ -489,6 +575,8 @@ int run_window(WindowHost& host)
             if (host.set_gpu_renderer)
                 gpu_running = host.set_gpu_renderer(settings.gpu_renderer);
             apply_smooth_scroll();
+            apply_smooth_enemies();
+            apply_glow();
             save_settings(settings);
             break;
         case MenuAction::ViewCredits:
@@ -573,7 +661,31 @@ int run_window(WindowHost& host)
     while (running) {
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
+            const bool finger = e.type >= SDL_EVENT_FINGER_DOWN && e.type <= SDL_EVENT_FINGER_CANCELED;
+            if (!finger || !menu_open())            // the menu takes touches as clicks while open
+                touch_event(e);
+            if (float tx, ty; touch_tap(tx, ty) && !menu_open()) {
+                int ww, wh;                         // (a tap on the game's screens: as a click)
+                SDL_GetWindowSize(window, &ww, &wh);
+                left_click(tx * ww, ty * wh);
+            }
+#ifdef __ANDROID__
+            if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_AC_BACK && !e.key.repeat) {
+                menu_toggle();                      // Back opens and closes the menu
+                touch_release();
+                continue;
+            }
+            if (e.type == SDL_EVENT_DID_ENTER_FOREGROUND)   // the window has a new surface
+                android_pacing_set_window(window);
+#endif
             if (menu_event(e))
+                continue;
+            // A touch also comes as a mouse click and movement (for the menu, above): the game
+            // takes touches from the touch controls only, so a finger on the D-pad isn't a shot.
+            if ((e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_MOUSE_BUTTON_UP)
+                && e.button.which == SDL_TOUCH_MOUSEID)
+                continue;
+            if (e.type == SDL_EVENT_MOUSE_MOTION && e.motion.which == SDL_TOUCH_MOUSEID)
                 continue;
             // Buttons bound to the menu, Save, Load and Screenshot (not View held with one: below).
             if (const int pressed = controls_pad_pressed(); pressed != bindings::kPadNone) {
@@ -613,17 +725,8 @@ int run_window(WindowHost& host)
                         click_at_target({step, BTN_A});
                     else
                         click_at_target({step});
-                } else if (!mouse_held && e.button.button == SDL_BUTTON_LEFT && twin_on()) {
-                    if (host.attract && host.attract() && !menu_open())
-                        presses.push_back(BTN_START);
-                    else if (const int item = game_menu_item(e.button.x, e.button.y); item >= 0) {
-                        host.game_menu_pick(item);
-                        presses.push_back(BTN_A);
-                    } else if (const int ship = ship_box(e.button.x, e.button.y); ship >= 0) {
-                        ship_target = ship;
-                        click_at_target({BTN_A});
-                    }
-                }
+                } else if (!mouse_held && e.button.button == SDL_BUTTON_LEFT)
+                    left_click(e.button.x, e.button.y);
                 break;
             case SDL_EVENT_MOUSE_MOTION:
                 if (!mouse_held) {
@@ -706,6 +809,10 @@ int run_window(WindowHost& host)
             default: break;
             }
         }
+        if (touch_menu_tapped()) {
+            menu_toggle();
+            touch_release();
+        }
         menu_hint_text(SDL_HasGamepad() ? "Press the View button to open the Menu" : kMenuHint);
         if (vsync_on != settings.vsync) {           // V-Sync, as the menu has it
             vsync_on = settings.vsync && SDL_GL_SetSwapInterval(1);
@@ -721,9 +828,20 @@ int run_window(WindowHost& host)
         // The game goes on while the menu is open, as in CoI, without the keyboard's keys while
         // the menu has them.
         const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window));
-        const double refresh = host.refresh_override > 0 ? host.refresh_override : mode ? mode->refresh_rate : 0.0;
+        double refresh = host.refresh_override > 0 ? host.refresh_override : mode ? mode->refresh_rate : 0.0;
+#ifdef __ANDROID__
+        if (vsync_on && android_pacing_active())
+            refresh = android_pacing_rate();
+#endif
         const int multiple = refresh > 0 ? (int)std::lround(refresh / native_hz) : 0;
-        const bool pictures_off = fps > refresh * 1.03 || (fps > 0 && fps < refresh * 0.95);
+        bool pictures_off = fps > refresh * 1.03 || (fps > 0 && fps < refresh * 0.95);
+#ifdef __ANDROID__
+        // Swappy (android_pacing.cpp) shows every picture for the same number of the panel's
+        // refreshes, about a 60th of a second each: the game is locked to that rate, whatever the
+        // phone reports (as CoI's).
+        if (vsync_on && android_pacing_active())
+            pictures_off = false;
+#endif
         const bool locked = vsync_on && multiple >= 1 && std::fabs(refresh - multiple * native_hz) < multiple && !pictures_off;
         // Timed pictures, two a game frame: at 120 Hz or more, not locked (see the top).
         const bool timed = vsync_on && !locked && refresh >= 2 * native_hz - 1;
@@ -809,14 +927,21 @@ int run_window(WindowHost& host)
         const bool twin = settings.twin_stick;
         if (menu_open())
             mouse_let_go = false;                   // (closing the menu takes it back)
+        // (Not on Android: its mouse is the touch screen's, which the touch controls have.)
+#ifdef __ANDROID__
+        const bool hold_mouse = false;
+#else
         const bool hold_mouse = twin && !menu_open() && !mouse_let_go && host.stage && host.stage() > 0
                                 && !(host.paused && host.paused()) && (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS);
+#endif
         if (hold_mouse != mouse_held) {
             SDL_SetWindowRelativeMouseMode(window, hold_mouse);
             mouse_held = hold_mouse;
         }
         if (host.set_twin_stick)
             host.set_twin_stick(twin);
+        touch_set_twin_stick(twin);
+        touch_set_in_stage(host.stage && host.stage() > 0);
         if (twin && host.set_aim && frames > 0) {
             const float threshold = 32767.0f * std::clamp(settings.stick_deadzone, 10, 90) / 100.0f;
             for (SDL_Gamepad* gamepad : pads.pad) {
@@ -831,6 +956,9 @@ int run_window(WindowHost& host)
                         mouse_aims = false;
                 }
             }
+            float tx, ty;                           // the touch controls' right stick: player 1's
+            if (!menu_open() && touch_aim(tx, ty))
+                host.set_aim(0, tx * 32767.0f, ty * 32767.0f);
             // (A small movement from the middle is not yet an aim: the last one stays.)
             if (mouse_aims && mouse_held && mouse_aim[0] * mouse_aim[0] + mouse_aim[1] * mouse_aim[1] > 64.0f)
                 host.set_aim(player_of(kKeyboard), mouse_aim[0], mouse_aim[1]);
@@ -919,6 +1047,8 @@ int run_window(WindowHost& host)
                     was_held[d] = held[d];
                 }
             }
+            if (!menu_open())                       // the touch controls: player 1's
+                pad[0] |= touch_buttons(host.stage && host.stage() > 0);
             for (int p = 0; p < 2; p++)
                 pad[p] = opposites[p](pad[p]);
 
@@ -927,8 +1057,13 @@ int run_window(WindowHost& host)
             // on whole pixels), each upscaled and moved by its fraction (Display::draw_layers).
             if (host.set_layered)
                 host.set_layered(settings.smooth_scroll && gpu_running && !settings.crt.enabled && !layers_failed
-                                 && ((settings.hqx >= 2 && settings.hqx <= 4) || settings.hqx == kCleanEdge));
-            host.run_frame(pad[0], pad[1], pixels, sound);
+                                 && ((shown_hqx() >= 2 && shown_hqx() <= 4) || shown_hqx() == kCleanEdge));
+            frame_timing::frame_done();             // (--frame-time: the last frame's parts)
+            {
+                frame_timing::Scope timed(frame_timing::Emulate);
+                host.run_frame(pad[0], pad[1], pixels, sound);
+            }
+            frame_timing::Scope sound_timed(frame_timing::Sound);
             if (const int players = host.start_chosen ? host.start_chosen() : 0) {
                 two_players = players == 2;
                 player1_device = last_confirm;
@@ -956,6 +1091,8 @@ int run_window(WindowHost& host)
                 SDL_ClearAudioStream(audio);        // more than 200 ms behind (a stall): dropped
         }
 
+        frame_timing::Scope present_timed(frame_timing::Present);
+        frame_timing::gpu_begin();
         const int old_mode = settings.color_vision, old_strength = settings.color_vision_strength;
         int camera_x = 0, camera_y = 0;
         if (settings.show_camera && host.camera)
@@ -967,29 +1104,39 @@ int run_window(WindowHost& host)
                         &settings.vsync, &settings.show_fps, fps, game_fps, settings.save_slot, slot_labels, slot_pictures, nullptr,
                         &settings.color_vision, &settings.color_vision_strength, &settings.menu_size,
                         settings.widescreen, wide_play_available, settings.no_slowdown, settings.twin_stick,
-                        settings.smooth_scroll, settings.extra_channels, settings.surround, settings.clear_fm, settings.clean_psg,
+                        settings.smooth_scroll, settings.smooth_enemies, settings.extra_channels, settings.surround, settings.clear_fm, settings.clean_psg,
                         settings.low_pass, &settings.surround_lfe,
                         surround_channels, settings.mode,
                         host.stage ? host.stage() : 0, &settings.debug_ship, &settings.cheats,
                         &settings.show_camera, camera_x, camera_y, &settings.gpu_renderer, gpu_running,
-                        settings.check_for_updates, update_tag.empty() ? nullptr : update_tag.c_str()}));
+                        settings.check_for_updates, update_tag.empty() ? nullptr : update_tag.c_str(),
+                        settings.lighting, settings.dark_cave}));
         if (settings.color_vision != old_mode || settings.color_vision_strength != old_strength)
             color_vision::set(settings.color_vision, settings.color_vision_strength);
 
         if (!pixels.empty()) {
             const int width = int(pixels.size() / kHeight);
             // (The GPU renderer's last frame stays shown while no frame runs: paused, or between frames.)
-            if (frames > 0)
+            if (frames > 0) {
+                frame_timing::Scope timed(frame_timing::GpuRenderer);
+                // The glow: laid over by the display after upscaling (hqx, cleanEdge, sharp
+                // pixels); baked into the GPU renderer's picture for the CRT shader.
+                if (host.set_glow_bake)
+                    host.set_glow_bake(settings.crt.enabled);
                 gpu_texture = gpu_running && host.frame_texture ? host.frame_texture(pixels) : 0;
+                display.glow = GlowOverlay{};
+                if (gpu_running && host.glow_overlay && !settings.crt.enabled)
+                    host.glow_overlay(display.glow);
+            }
             display.source_texture = gpu_running ? gpu_texture : 0;
             const int logical_width = width / std::max(1, host.picture_scale ? host.picture_scale() : 1);
             shown_width = logical_width;
             LayeredFrame layered;
             if (host.layered_frame && host.layered_frame(layered)) {
-                if (!display.draw_layers(layered, settings.scanlines, settings.hqx))
+                if (!display.draw_layers(layered, settings.scanlines, shown_hqx()))
                     layers_failed = true;           // (flat from the next frame)
             } else {
-                display.draw(pixels.data(), width, kHeight, logical_width, settings.crt, settings.scanlines, settings.hqx);
+                display.draw(pixels.data(), width, kHeight, logical_width, settings.crt, settings.scanlines, shown_hqx());
             }
             display.source_texture = 0;
         }
@@ -1015,7 +1162,14 @@ int run_window(WindowHost& host)
         if (const char* saved = screenshot::result())
             menu_notice(saved, 2.0);
         menu_render();
+        frame_timing::gpu_end();
+        present_timed.stop();
+        frame_timing::Scope swap_timed(frame_timing::Swap);
+#ifdef __ANDROID__
+        if (!android_pacing_swap())
+#endif
         SDL_GL_SwapWindow(window);                  // (waits for the refresh with V-Sync)
+        swap_timed.stop();
 
         fps_shown++;
         if (host.pacing_log) {                      // --pacing-log: how many pictures each game frame got

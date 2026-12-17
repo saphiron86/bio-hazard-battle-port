@@ -12,6 +12,9 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <winhttp.h>
+#elif defined(__ANDROID__)
+#include <SDL3/SDL.h>
+#include <jni.h>
 #endif
 
 #ifndef BHB_UPDATE_REPO                             // (another repository: testing)
@@ -127,6 +130,44 @@ std::string fetch()
     if (request) WinHttpCloseHandle(request);
     if (connect) WinHttpCloseHandle(connect);
     WinHttpCloseHandle(session);
+    return body;
+}
+#elif defined(__ANDROID__)
+// Android: BhbActivity.startUpdateCheck (Java's HTTPS) fetches on a thread of its own; this one
+// waits for its answer (as CoI's).
+std::string fetch()
+{
+    auto* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
+    auto activity = static_cast<jobject>(SDL_GetAndroidActivity());
+    if (!env || !activity)
+        return {};
+    jclass cls = env->GetObjectClass(activity);
+    jmethodID start = env->GetStaticMethodID(cls, "startUpdateCheck", "(Ljava/lang/String;Ljava/lang/String;)V");
+    jmethodID result = env->GetStaticMethodID(cls, "updateCheckResult", "()Ljava/lang/String;");
+    std::string body;
+    if (start && result) {
+        const std::string url = std::string("https://") + kApiHost + kApiPath;
+        jstring jurl = env->NewStringUTF(url.c_str()), jagent = env->NewStringUTF(kUserAgent);
+        env->CallStaticVoidMethod(cls, start, jurl, jagent);
+        env->DeleteLocalRef(jurl);
+        env->DeleteLocalRef(jagent);
+        for (int i = 0; i < 300; i++) {             // (30 s at most; the request times out sooner)
+            auto reply = static_cast<jstring>(env->CallStaticObjectMethod(cls, result));
+            if (reply) {
+                if (const char* text = env->GetStringUTFChars(reply, nullptr)) {
+                    body = text;
+                    env->ReleaseStringUTFChars(reply, text);
+                }
+                env->DeleteLocalRef(reply);
+                break;
+            }
+            SDL_Delay(100);
+        }
+    }
+    if (env->ExceptionCheck())
+        env->ExceptionClear();
+    env->DeleteLocalRef(cls);
+    env->DeleteLocalRef(activity);
     return body;
 }
 #else

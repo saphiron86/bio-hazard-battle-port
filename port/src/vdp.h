@@ -84,6 +84,11 @@ public:
     }
     // Counts the writes to VRAM (for --gpu-vdp: a line after any takes a new copy of VRAM).
     uint32_t vram_writes = 0;
+    // The 256-byte pages of VRAM written since the GPU renderer last looked (bit per page), so
+    // that it compares only those, not all 64 KB: those compares pushed the emulator's own code
+    // and data out of the CPU caches (--frame-time: emulation 20-50 % slower).
+    mutable uint64_t vram_dirty[4] = {~0ull, ~0ull, ~0ull, ~0ull};   // (cleared by the renderer)
+    void mark_vram(uint32_t a) { vram_dirty[(a >> 14) & 3] |= 1ull << ((a >> 8) & 63); }
     bool trace = false;         // log register writes and commands to stdout
     bool sprite_masking = true; // X-0 sprites hide later sprites on their lines (off only for testing)
     int sprite_y_shift = 0;     // sprites drawn this many lines lower (Co-op Zoom's rows above the view)
@@ -177,6 +182,7 @@ public:
     };
     std::vector<Overlay> overlays;
     std::vector<uint8_t> hidden_sprites;            // 80 flags; empty: none
+    uint32_t shown_color(int index) const { return color(index); }   // (0xAARRGGBB, as drawn)
     // Smooth Animation (smooth_animation.h; the GPU renderer only, the CPU renderer ignores it):
     // objects drawn as one upright picture turned by `angle` (radians, clockwise) about
     // (x, y) (view position in game pixels, as a sprite's table X and Y less 128). The sprites

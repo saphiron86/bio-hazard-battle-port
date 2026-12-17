@@ -202,6 +202,27 @@ float zoom_scale_y(vec2 p)
 )";
 
 // The CRT shader's phosphor mask: how much of each colour a screen pixel at `pos` lets through.
+// The glow (lights.h) over the picture, after upscaling: the GPU renderer's light buffer (game
+// pixels across the picture, its lines), laid over as gpu_vdp.cpp's kCompositeFragment does:
+// the picture darkened where no light falls (the Dark Cave), then a screen blend (nothing goes
+// past white); the HUD's lines below light_hud left unlit.
+const char* kGlow = R"(
+uniform sampler2D light;
+uniform int lit;              // 1: a light buffer this frame
+uniform float light_hud;      // the HUD's first line, 0-1 of the picture's height
+uniform float light_gain, light_darkness, light_ambient;
+vec3 glow_over(vec3 s, vec2 v)
+{
+    if (lit == 0 || v.y >= light_hud)
+        return s;
+    vec4 L = texture(light, v) * 2.0;
+    vec3 l = L.rgb;
+    vec3 base = s * mix(vec3(1.0), clamp(vec3(light_ambient + L.a) + l, 0.0, 1.0), light_darkness);
+    vec3 g = 1.0 - exp(-l * light_gain);
+    return 1.0 - (1.0 - base) * (1.0 - g);
+}
+)";
+
 const char* kCrtMask = R"(
 uniform float mask_dark, mask_light, mask_size;
 uniform int mask_type;
@@ -304,6 +325,7 @@ void main()
                     c = s;
             }
         }
+        c = glow_over(c, v);
         if (scanlines > 0.0) {
             if (zoom.z > 0.0)
                 line_height = abs(dFdy(uv.y)) * rows * zoom_scale_y(uv);
@@ -494,6 +516,7 @@ void main()
     if ((clear & 512) == 0) c = over(c, water1, x - s.x, y);    // its water
     if ((clear & 32) == 0) c = over(c, layer5, x - s.w, y);     // the second sprites, high
     if ((clear & 64) == 0) c = over(c, layer6, x - s.y, y);     // sprites, high
+    c = glow_over(c, vec2(x / picture.x, y / picture.y));
     frag = vec4(c * shade, 1.0);
 }
 )";
@@ -835,6 +858,23 @@ bool render_target(GLuint fbo, GLuint tex, int width, int height)
 
 }  // namespace
 
+// The glow's texture and uniforms for `program` (kGlow), on texture unit kGlowUnit; `on` false:
+// none this frame.
+constexpr int kGlowUnit = 12;
+static void bind_glow(GLuint program, const GlowOverlay& glow, bool on)
+{
+    on = on && glow.texture;
+    glActiveTexture(GL_TEXTURE0 + kGlowUnit);
+    glBindTexture(GL_TEXTURE_2D, on ? glow.texture : 0);
+    glActiveTexture(GL_TEXTURE0);
+    glUniform1i(glGetUniformLocation(program, "light"), kGlowUnit);
+    glUniform1i(glGetUniformLocation(program, "lit"), on ? 1 : 0);
+    glUniform1f(glGetUniformLocation(program, "light_hud"), glow.hud_top / 224.0f);
+    glUniform1f(glGetUniformLocation(program, "light_gain"), glow.gain);
+    glUniform1f(glGetUniformLocation(program, "light_darkness"), glow.darkness);
+    glUniform1f(glGetUniformLocation(program, "light_ambient"), glow.ambient);
+}
+
 void Display::show_black()
 {
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -859,7 +899,7 @@ bool Display::init_hqx()
     hqx_pass1 = link(kHqxVertexShader, (fragment + pass1).c_str());
     hqx_pass1_layer = link(kHqxVertexShader, (std::string(kHqxLayerKey) + pass1).c_str());
     hqx_pass2 = link(kHqxVertexShader, (fragment + "#define PARAMETER_UNIFORM\n" + pass2).c_str());
-    composite = link(kVertexShader, (std::string("#version 330 core\n") + kScanlines + kZoom + kCompositeShader).c_str());
+    composite = link(kVertexShader, (std::string("#version 330 core\n") + kScanlines + kZoom + kGlow + kCompositeShader).c_str());
     hqx_layer_blend = link(kHqxVertexShader, kHqxLayerBlend);
     layer_merge_blend = link(kVertexShader, kLayerMergeBlend);
     if (!hqx_pass1 || !hqx_pass1_layer || !hqx_pass2 || !composite || !hqx_layer_blend || !layer_merge_blend)
@@ -1018,7 +1058,7 @@ bool Display::init(SDL_Window* w)
     window = w;
     if (!load_gl())
         return false;
-    program = link(kVertexShader, (std::string("#version 330 core\n") + kScanlines + kZoom + kCrtMask + kFragmentShader).c_str());
+    program = link(kVertexShader, (std::string("#version 330 core\n") + kScanlines + kZoom + kGlow + kCrtMask + kFragmentShader).c_str());
     if (!program)
         return false;
 #ifdef __ANDROID__
@@ -1262,6 +1302,7 @@ void Display::draw(const uint32_t* pixels, int width, int height, int logical_wi
     // moving by fractions of a pixel, pixels of changing widths: a shimmer; blended edges keep
     // them even.)
     glUniform1i(loc("zoom_sharp"), (zoom.on() && zoom.resample) || width != logical_width ? 1 : 0);
+    bind_glow(program, glow, !crt.enabled);
     glBindVertexArray(vao);
     glDrawArrays(GL_TRIANGLES, 0, 3);
     if (half) {
@@ -1438,6 +1479,7 @@ bool Display::draw_layers(const LayeredFrame& f, int scanlines, int hqx)
     glUniform4f(loc("zoom"), zoom.left, zoom.top, zoom.on() ? zoom.width : 0.0f, zoom.height);
     glUniform4f(loc("zoom_hud"), zoom.hud_left, zoom.hud_top, zoom.hud_width, zoom.hud_height);
     glUniform1f(loc("zoom_split"), zoom.split);
+    bind_glow(composite, glow, true);
     glBindVertexArray(vao);
     glDrawArrays(GL_TRIANGLES, 0, 3);
     glBindVertexArray(0);

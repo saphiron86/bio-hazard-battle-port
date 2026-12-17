@@ -34,12 +34,24 @@ extern "C" {
 #include "sound.h"
 #include "cheats.h"
 #include "display.h"
+#include "frame_timing.h"
+#ifdef __ANDROID__
+#include "android_pacing.h"
+#endif
 #include "gpu_vdp.h"
+#include "lights.h"
+#include "smooth_enemies.h"
 #include "smooth_scroll.h"
 #include "stages.h"
 #include "state_io.h"
 #include "vdp.h"
 #include "window.h"
+#ifdef __ANDROID__
+#include "android_rom.h"
+#include <android/log.h>
+#include <thread>
+#include <unistd.h>
+#endif
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>                   // (the entry point of a Windows GUI program: see show_console)
@@ -301,6 +313,10 @@ bool load_machine(const std::vector<uint8_t>& data, int& frame, std::string& err
 // Stage 3's boss: the level X where the hollow tree's art ends (the right edge of the console's
 // view with the camera stopped at $3ABF, rounded up to the 32-pixel chunk).
 constexpr int kStage3TreeEdge = 0x3C00;
+// Past it the right strip mirrors the trunk twice, joined along a seam chosen line by line
+// (g_tree_seam: how many pixels past the edge each line's join is; see run_frame).
+int g_tree_seam[224];
+bool g_tree_seam_ok = false;
 bool g_plane_off_view[2];                         // (see run_frame)
 constexpr int kArenaWall = 0x21E8;               // stage 8's final arena: its right wall (level X)
 
@@ -318,6 +334,29 @@ int stage_of(const uint8_t* ram)
     // or the demo, cleared by the title loop at $000398) is checked as well.
     const bool in_stage = (ram[0xF1F6] || ram[0xF1F7]) && ram[0xF1FC];
     return in_stage ? std::min(ram[0xF1A9] + 1, 8) : 0;
+}
+
+// The stage the strips draw (run_frame). As a stage is cleared, and at Game Over, the game's
+// RAM stops saying "in a stage" (the play flag and stage script cleared) while the level is
+// still shown, fading out under the score bar: the strips' rules went with it, leaving them
+// to the bare planes (stage 3's mirrored tree gone from the right strip, stage 3's clouds
+// cut). So the last stage is kept while the score bar is up and the level's maps ($FFF1BC,
+// $FFF1C0) are those it had.
+int g_shown_stage = 0;
+int shown_stage(const uint8_t* ram, bool score_bar)
+{
+    static int kept = 0;
+    static uint32_t kept_maps[2];
+    const uint32_t maps[2] = {uint32_t(ram[0xF1BC] << 24 | ram[0xF1BD] << 16 | ram[0xF1BE] << 8 | ram[0xF1BF]),
+                              uint32_t(ram[0xF1C0] << 24 | ram[0xF1C1] << 16 | ram[0xF1C2] << 8 | ram[0xF1C3])};
+    if (const int stage = stage_of(ram)) {
+        kept = stage;
+        kept_maps[0] = maps[0], kept_maps[1] = maps[1];
+        return stage;
+    }
+    if (kept && !(score_bar && maps[0] == kept_maps[0] && maps[1] == kept_maps[1]))
+        kept = 0;
+    return kept;
 }
 
 bool read_file(const std::string& path, std::vector<uint8_t>& out)
@@ -480,6 +519,54 @@ const RomPatch kInfiniteContinuesPatches[] = {
     {0x001058, {0x53, 0x38}, {0x4A, 0x38}},                          // subq.b #1,($F204) -> tst.b
     {0x0F7724, {0xFF, 0xFF}, {0x08, 0xFF}},
 };
+// Rapid Fire: four times as many shots. Holding A (autofire) toggles the fire bit
+// (sub_00112E: frame counter $FFF1EF & 3 == 0 for player 1, == 2 for player 2), and the weapons
+// fire on its new presses: a shot every 4 frames. Now & 0 == 0: toggled every frame. Each weapon also allows only so many of its
+// shots on screen ($52 of the ship or the Power Star): the Bioship's beam 3 ($00DD36) and the
+// seed weapons' 4/8/12 ($00E704), 6 ($00E76C), 16 ($00E8C8), 8 ($00E936) and 4 ($00E9A0), each
+// four times as many. (The Spin and Seeker Lasers fire one beam at a time, as before.) A press of B or C
+// fires once, as before.
+const RomPatch kRapidFirePatches[] = {
+    {0x001188, {0x70, 0x03}, {0x70, 0x00}},                          // moveq #3,d0 -> #0
+    {0x0011A2, {0x70, 0x03}, {0x70, 0x00}},
+    {0x0011AA, {0x00, 0x02}, {0x00, 0x00}},                          // cmp.b #2,d0 -> #0
+    {0x00DD38, {0x00, 0x03}, {0x00, 0x0C}},
+    {0x00E704, {0x72, 0x04}, {0x72, 0x10}},
+    {0x00E70A, {0x72, 0x08}, {0x72, 0x20}},
+    {0x00E710, {0x72, 0x0C}, {0x72, 0x30}},
+    {0x00E76E, {0x00, 0x06}, {0x00, 0x18}},
+    {0x00E8CA, {0x00, 0x10}, {0x00, 0x40}},
+    {0x00E938, {0x00, 0x08}, {0x00, 0x20}},
+    {0x00E9A2, {0x00, 0x04}, {0x00, 0x10}},
+    {0x0F772C, {0xFF, 0xFF}, {0xFF, 0x50}},                          // (the checksum)
+};
+// Fast Movement: every Bioship 1.5 times as fast. The ship's routine takes its step for the
+// D-pad's direction from a table ($00DA9A: 16.16 X and Y, 3, 4.5 or 5 pixels a frame by ship).
+// lsl.w #3,d0 / movem.l dat_00DA9A(pc,d0.w),d1-d2  ->  jmp $0F79A0, which loads the same step,
+// adds half of it and goes on at $00DB5A (the limits and the walls as before):
+// $0F79A0: lsl.w #3,d0 / move.l a0,-(sp) / lea $DA9A,a0 / movem.l 0(a0,d0.w),d1-d2 /
+//          movea.l (sp)+,a0 / move.l d1,d0 / asr.l #1,d0 / add.l d0,d1 / (d2 the same) /
+//          jmp $00DB5A
+const RomPatch kFastMovementPatches[] = {
+    {0x00DA8E, {0xE7, 0x48, 0x4C, 0xFB, 0x00, 0x06}, {0x4E, 0xF9, 0x00, 0x0F, 0x79, 0xA0}},
+    {0x0F79A0, std::vector<uint8_t>(36, 0xFF),
+               {0xE7, 0x48, 0x2F, 0x08, 0x41, 0xF9, 0x00, 0x00, 0xDA, 0x9A, 0x4C, 0xF0, 0x00, 0x06, 0x00, 0x00, 0x20, 0x5F, 0x20, 0x01, 0xE2, 0x80, 0xD2, 0x80, 0x20, 0x02, 0xE2, 0x80, 0xD4, 0x80, 0x4E, 0xF9, 0x00, 0x00, 0xDB, 0x5A}},
+    {0x0F772E, {0xFF, 0xFF}, {0xF5, 0x00}},                          // (the checksum)
+};
+// Fast Plasma Wall Charge: full in 10 frames instead of 78. While B or C is held the charge ($6 of the
+// player block) counts up 1 a frame to $4E, with a sound as it reaches $1A, the least that
+// makes a wall (sub_00E032). addq.b #1,$6(a3) / cmpi.b #$1A,$6(a3)  ->  jsr $0F79E0 / nop / nop,
+// which adds 8 (no further than $4E) and sets Z as the charge passes $1A, for the sound:
+// $0F79E0: move.b $6(a3),d0 / addq.b #8,$6(a3) / cmpi.b #$4E,$6(a3) / bls.s 1f /
+//          move.b #$4E,$6(a3) / 1: cmp.b #$1A,d0 / bcc.s no / cmpi.b #$1A,$6(a3) / bcs.s no /
+//          cmp.b d0,d0 / rts / no: moveq #1,d0 / rts
+const RomPatch kFastChargePatches[] = {
+    {0x00E04C, {0x52, 0x2B, 0x00, 0x06, 0x0C, 0x2B, 0x00, 0x1A, 0x00, 0x06},
+               {0x4E, 0xB9, 0x00, 0x0F, 0x79, 0xE0, 0x4E, 0x71, 0x4E, 0x71}},
+    {0x0F79E0, std::vector<uint8_t>(44, 0xFF),
+               {0x10, 0x2B, 0x00, 0x06, 0x50, 0x2B, 0x00, 0x06, 0x0C, 0x2B, 0x00, 0x4E, 0x00, 0x06, 0x63, 0x06, 0x17, 0x7C, 0x00, 0x4E, 0x00, 0x06, 0xB0, 0x3C, 0x00, 0x1A, 0x64, 0x0C, 0x0C, 0x2B, 0x00, 0x1A, 0x00, 0x06, 0x65, 0x04, 0xB0, 0x00, 0x4E, 0x75, 0x70, 0x01, 0x4E, 0x75}},
+    {0x0F7770, {0xFF, 0xFF}, {0xCE, 0x88}},                          // (the checksum)
+};
 // Extra Sound Channels (Enhancements > Audio; sound.h): the sound driver (68000, $0F9000) keeps
 // a music track and an effect track for each channel (FM 1-6, PSG 1-3, noise); while an effect
 // plays on a channel, the music's track there goes on silently. These patches tell the port,
@@ -637,6 +724,8 @@ void forget_screens()
     g_menu = {};
     g_player_select_frame = g_options_frame = -10;
     g_start_chosen = 0;
+    smooth_enemies::clear();
+    lights::clear();
 }
 bool g_last_valid[2];
 
@@ -721,6 +810,10 @@ uint64_t rom_hash();
 // (start_patches), so that only the sets the game will run are translated.
 bool g_patches_wait = false;
 
+Cheats g_cli_cheats;                                // --cheat: kept on in the window too
+bool g_cli_glow = false;                            // --glow: Lighting Effects on in the window too
+bool g_cli_dark_cave = false;                       // --dark-cave: Dark Cave on in the window too
+
 // Which patch sets the settings ask for, in the attract sequence or out of it.
 int wanted_patches(bool attract)
 {
@@ -733,7 +826,10 @@ int wanted_patches(bool attract)
            | (cheats && g_cheats.infinite_continues && patches_match(kInfiniteContinuesPatches) ? 16 : 0)
            | (g_extra_channels && patches_match(kExtraChannelsPatches) ? 32 : 0)
            | (cheats && g_twin_stick && patches_match(kTwinStickPatches) ? 64 : 0)
-           | (g_sound.apart && patches_match(kSoundRequestPatches) ? 128 : 0);
+           | (g_sound.apart && patches_match(kSoundRequestPatches) ? 128 : 0)
+           | (cheats && g_cheats.rapid_fire && patches_match(kRapidFirePatches) ? 256 : 0)
+           | (cheats && g_cheats.fast_movement && patches_match(kFastMovementPatches) ? 512 : 0)
+           | (cheats && g_cheats.fast_charge && patches_match(kFastChargePatches) ? 1024 : 0);
 }
 
 // Puts those patch sets in and takes the others out, and switches to that ROM's translation.
@@ -749,6 +845,9 @@ void set_patches(int want)
     apply_patches(kExtraChannelsPatches, want & 32);
     apply_patches(kTwinStickPatches, want & 64);
     apply_patches(kSoundRequestPatches, want & 128);
+    apply_patches(kRapidFirePatches, want & 256);
+    apply_patches(kFastMovementPatches, want & 512);
+    apply_patches(kFastChargePatches, want & 1024);
     if ((want ^ g_patched) & 32) {
         g_sound.silence_effect_chips();            // (an effect playing there stops)
         g_sound.extra = want & 32;
@@ -834,6 +933,11 @@ std::vector<uint32_t> g_layer_pixels[LayeredFrame::kLayers];
 float g_layer_shifts[Vdp::kScreenHeight * 4];
 uint32_t g_layer_backdrop[Vdp::kScreenHeight];
 int g_layer_width = 0, g_layer_clip = 0;            // the layers' texels across; the view's pixels
+// The layers drawn by the GPU renderer (GpuVdp::render_layers) this frame, not render_layer_line;
+// --gpu-layers-check: both, each layer of the GPU's compared with the CPU's.
+bool g_gpu_layers = false, g_gpu_layers_check = false, g_gpu_layers_drawn = false;
+int g_gpu_layer_left = 0;
+long long g_gpu_layer_frames = 0, g_gpu_layer_differ = 0;
 // --strip-check FILE (testing; draws in layers): follows each plane's pixels from frame to frame
 // by their line's scroll; a pixel that changes while it scrolls (a piece of the level popping in)
 // is counted by where it is (left strip, the console's view, right strip), a line a frame and
@@ -1153,6 +1257,29 @@ void sprite_levels(const std::vector<uint16_t>& extra_owners)
     }
 }
 
+// Smooth Animations: the builder's new table, with the object of each entry (from the
+// builder's work again; none if it doesn't match the table, as sprite_levels).
+void smooth_enemies_table()
+{
+    std::vector<uint16_t> owners;
+    const std::vector<uint8_t> mine = strip_sprites(true, &owners);
+    const int header = g_bus.ram[0xF11D] ? 2 : 0, count = std::min<int>(ram_w(0xF110), 80);
+    for (int n = header; n < count; n++) {
+        const size_t i = size_t(n - header);
+        if (i >= owners.size())
+            break;
+        uint8_t e[8];
+        std::memcpy(e, &g_bus.ram[(kSpriteBuffer + n * 8) & 0xFFFF], 8);
+        e[3] = 0;
+        if (std::memcmp(e, &mine[i * 8], 8) != 0) {
+            owners.clear();
+            break;
+        }
+    }
+    frame_timing::Scope timed(frame_timing::Smooth);
+    smooth_enemies::table_built(g_bus.ram, g_bus.rom.data(), g_bus.rom.size(), owners, header, count);
+}
+
 // Called each line: when the builder has just left a new table (its count in $F110 and the
 // buffer), the objects are as it saw them, so the strip sprites are built now.
 void check_sprite_builder()
@@ -1179,12 +1306,23 @@ void check_sprite_builder()
         static const bool test = std::getenv("BHB_STRIP_TEST") != nullptr;
         if (test)
             g_all_built = strip_sprites(true);
+        if (smooth_enemies::enabled())
+            smooth_enemies_table();
+        if (lights::enabled()) {                    // (lights.h: from the objects as the builder saw them)
+            frame_timing::Scope timed(frame_timing::Lights);
+            uint32_t colors[64];
+            for (int i = 0; i < 64; i++)
+                colors[i] = g_vdp.shown_color(i);
+            lights::table_built(g_bus.ram, g_bus.rom.data(), g_bus.rom.size(), colors, g_widescreen ? kWideMargin : 0);
+        }
     }
     g_last_table = table;
 }
 
 void sprite_table_sent()
 {
+    smooth_enemies::table_sent();
+    lights::table_sent();
     g_strip_sprites = g_strips_built;
     g_sprite_dx = g_sprite_dx_built;
     g_sprite_level = g_sprite_level_built;
@@ -1456,6 +1594,20 @@ struct MapStrip {
 };
 MapStrip g_map_strip[2];
 bool g_strip_full_scroll;       // this frame scrolls each plane as a whole (see run_frame)
+bool g_strip_line_scroll;       // a level scrolled by lines (stages 3 and 5) or 8-line rows
+int g_strip_camera_a;           // plane A's camera as the frame's scroll was drawn (run_frame)
+
+// A level's start in a stage scrolled by lines (stage 3's clouds and parallax): each line has its
+// own scroll, so the camera can't say where X 0 is; but near the start (plane A's camera, the
+// fastest line, within 120 of it) a pixel left of the view whose plane column lies in the 80
+// before the plane's wrap is left of X 0, where the game draws nothing (seen as the left strip's
+// clouds missing through stage 3's fade-in). It repeats the level from 64 pixels in, as the
+// whole-plane rule does.
+bool level_start_by_line(int view_x, int plane_x)
+{
+    return g_strip_line_scroll && view_x < 0 && g_strip_camera_a >= 0 && g_strip_camera_a < 120
+           && (plane_x & 511) >= 512 - 80;
+}
 
 // A plane pixel at level X `level_x`, plane Y `plane_y`, from the map: palette | pixel (0 clear),
 // or -1 where the map has nothing.
@@ -1677,8 +1829,17 @@ void run_frame(std::vector<uint32_t>* pixels)
     // (The smoother works at kSubpixels for the layers too: their shifts are fractions.)
     const int scale = g_smooth_scroll && !g_layered ? kSubpixels : 1;
     g_picture_scale = scale;
-    if (pixels)
+    // (While the GPU renderer draws the frame, the CPU's picture is only its size: not filled. With
+    // Smooth Scrolling it is 8 times as wide, about 3 MB, and filling it each frame cost more than
+    // emulating the frame on a phone: --frame-time.)
+    if (pixels && g_gpu && !g_gpu_check && !g_layered)
+        pixels->resize(width * scale * Vdp::kScreenHeight);
+    else if (pixels)
         pixels->assign(width * scale * Vdp::kScreenHeight, 0xFF000000);
+    g_gpu_layers = g_layered && g_gpu && g_gpu->layers_ready() && !g_layers_check && !g_strip_check;
+    if (g_gpu)
+        g_gpu->layered = g_gpu_layers;
+    g_gpu_layer_left = margin + kLayerMargin;
     if (g_layered) {
         g_layer_width = width + 2 * kLayerMargin;
         g_layer_clip = width;
@@ -1705,6 +1866,11 @@ void run_frame(std::vector<uint32_t>* pixels)
     g_vdp.extra_sprites.clear();
     if (margin)
         g_vdp.extra_sprites = g_strip_sprites;
+    {
+        frame_timing::Scope timed(frame_timing::Smooth);
+        smooth_enemies::apply(g_vdp);
+    }
+    lights::frame_start();                          // (the lights of the table shown in this frame)
     g_vdp.extend_plane_b = nullptr;
     g_vdp.extend_plane_a = nullptr;
     g_vdp.sprite_offset = nullptr;
@@ -1784,18 +1950,21 @@ void run_frame(std::vector<uint32_t>* pixels)
     // scroll it by other means, wrapping round its 512 pixels).
     static int camera_a, camera_b, next_a, next_b, step_a, step_b;
     camera_a = next_a;
+    g_strip_camera_a = camera_a;
     camera_b = next_b;
     next_a = (int16_t)ram_w(0xF1AA);
     next_b = (int16_t)ram_w(0xF1AE);
     g_vdp.strip_cache = nullptr;
-    const bool in_stage = margin && (g_vdp.reg[11] & 3) == 0 && g_vdp.reg[18] != 0 && stage_of(g_bus.ram) > 0;
+    g_shown_stage = shown_stage(g_bus.ram, g_vdp.reg[18] != 0);
+    const bool in_stage = margin && (g_vdp.reg[11] & 3) == 0 && g_vdp.reg[18] != 0 && g_shown_stage > 0;
     // Stage 5 scrolls per line, plane A (the seabed, streamed from the map) at its camera with a
     // ripple of up to 10 pixels: a plane whose lines all scroll within 16 pixels of each other
     // takes its strips from the map as well (plane B there, parked and scrolled by other means
     // at several speeds, does not).
     const int scroll_mode = g_vdp.reg[11] & 3;
-    const bool in_level = margin && scroll_mode != 1 && g_vdp.reg[18] != 0 && stage_of(g_bus.ram) > 0;
+    const bool in_level = margin && scroll_mode != 1 && g_vdp.reg[18] != 0 && g_shown_stage > 0;
     g_strip_full_scroll = in_stage;
+    g_strip_line_scroll = in_level && scroll_mode != 0;
     for (int plane = 0; plane < 2; plane++) {
         MapStrip& s = g_map_strip[plane];
         // The streamer writes its first map ($FFF1BC, camera $FFF1AA, step $FFF1B2) to VRAM $C000
@@ -1921,6 +2090,67 @@ void run_frame(std::vector<uint32_t>* pixels)
                          g_vdp.vram[hscroll] << 8 | g_vdp.vram[hscroll + 1], g_vdp.vram[hscroll + 2] << 8 | g_vdp.vram[hscroll + 3],
                          camera_a, camera_b, next_a, next_b, g_map_strip[0].active, g_map_strip[1].active);
     }
+    // Stage 3's boss: the seam for each line, where the two mirrors of the trunk differ least
+    // (the colours on both sides of the join), moving at most a pixel from line to line, so the
+    // join follows the bark instead of a straight line. From the map, as the plane shows it.
+    // (Worked out again only when the view, the map or the colours change.)
+    static uint64_t seam_key = 0;
+    const bool seam_here = in_level && strips && g_shown_stage == 3 && g_map_strip[0].map
+                           && camera_a > kStage3TreeEdge - 400 && camera_a < kStage3TreeEdge;
+    const int vs = g_vdp.vsram[0] & 1023;
+    uint64_t key = 1469598103934665603ull;
+    for (const uint64_t v : {uint64_t(camera_a), uint64_t(vs), uint64_t(g_map_strip[0].map)})
+        key = (key ^ v) * 1099511628211ull;
+    for (const uint16_t c : g_vdp.cram)
+        key = (key ^ c) * 1099511628211ull;
+    if (!seam_here)
+        g_tree_seam_ok = false;
+    else if (!g_tree_seam_ok || key != seam_key) {
+        seam_key = key;
+        constexpr int kLow = 1, kHigh = 24, kSpan = kHigh - kLow + 1;
+        auto rgb = [](int index, int& r, int& g, int& b) {
+            const uint16_t c = g_vdp.cram[index & 63];
+            r = c >> 1 & 7, g = c >> 5 & 7, b = c >> 9 & 7;
+        };
+        auto differ = [&](int x1, int x2, int y) {
+            bool p;
+            const int a = map_pixel(0, x1, y, p), b = map_pixel(0, x2, y, p);
+            if (a < 0 || b < 0)
+                return 64;
+            if ((a & 15) == 0 || (b & 15) == 0)
+                return (a & 15) == (b & 15) ? 0 : 24;
+            int r1, g1, b1, r2, g2, b2;
+            rgb(a, r1, g1, b1);
+            rgb(b, r2, g2, b2);
+            return std::abs(r1 - r2) + std::abs(g1 - g2) + std::abs(b1 - b2);
+        };
+        static int cost[224][kSpan];
+        static int8_t from[224][kSpan];
+        for (int line = 0; line < 224; line++)
+            for (int k = 0; k < kSpan; k++) {
+                const int d = kLow + k, y = vs + line;
+                // (the pixel each side of the join against what the other mirror has there)
+                const int here = differ(kStage3TreeEdge - 1 - d, kStage3TreeEdge - 44 - d, y)
+                                 + differ(kStage3TreeEdge - d, kStage3TreeEdge - 43 - d, y);
+                int best = 0;
+                if (line > 0) {
+                    best = INT_MAX;
+                    for (int step = -1; step <= 1; step++)
+                        if (k + step >= 0 && k + step < kSpan && cost[line - 1][k + step] < best) {
+                            best = cost[line - 1][k + step];
+                            from[line][k] = int8_t(k + step);
+                        }
+                }
+                cost[line][k] = best + here;
+            }
+        int k = int(std::min_element(cost[223], cost[223] + kSpan) - cost[223]);
+        for (int line = 223; line >= 0; line--) {
+            g_tree_seam[line] = kLow + k;
+            if (line > 0)
+                k = from[line][k];
+        }
+        g_tree_seam_ok = true;
+    }
     if (g_map_strip[0].active || g_map_strip[1].active || g_plane_off_view[0] || g_plane_off_view[1])
         g_vdp.strip_cache = [](int plane, int plane_x, int plane_y, bool& priority) {
             if (g_plane_off_view[plane]) {
@@ -1943,16 +2173,16 @@ void run_frame(std::vector<uint32_t>* pixels)
     // the 32 pixels from there show the ceiling and floor beyond it, and the wall shows in the
     // 24 after (336 to 360). The left wall's halves are made 40 further left (kWidePlayPatches).
     g_vdp.extend_plane_a_inside = in_stage && strips && g_wide_play && !g_vdp.extend_plane_a
-                                  && stage_of(g_bus.ram) == 8 && camera_a > kArenaWall - 400 && camera_a <= kArenaWall;
+                                  && g_shown_stage == 8 && camera_a > kArenaWall - 400 && camera_a <= kArenaWall;
     if (in_level && strips) {
         if (!g_vdp.extend_plane_a)
-            g_vdp.extend_plane_a = [](int view_x, int, int& plane_x, int&) {
+            g_vdp.extend_plane_a = [](int view_x, int line, int& plane_x, int&) {
                 // Stage 3's boss: the camera stops at $3ABF in front of the hollow tree, whose
                 // art (plane A) ends with the console's view, at level X $3C00; past it the level
-                // has only vines and floor. The right strip's plane A there mirrors the trunk
-                // about the middle of its hole (22 pixels in from that edge): the bark left of
-                // the hole continues the hole's right rim and the trunk's left edge closes it,
-                // with the forest (plane B) beyond.
+                // has only vines and floor. The right strip's plane A there mirrors the trunk,
+                // first at the edge, then about the middle of its hole (22 pixels in), joined
+                // along g_tree_seam: the hole's rim closes and the trunk's left edge closes the
+                // trunk, with the forest (plane B) beyond.
                 const int level_x = camera_a + view_x;
                 if (g_vdp.extend_plane_a_inside) {  // (the final arena, below)
                     if (level_x >= kArenaWall && level_x < kArenaWall + 32) {
@@ -1967,14 +2197,23 @@ void run_frame(std::vector<uint32_t>* pixels)
                         return false;
                 }
                 if (view_x >= 320 && level_x >= kStage3TreeEdge && level_x < kStage3TreeEdge + 400
-                    && stage_of(g_bus.ram) == 3) {
-                    plane_x += 2 * (kStage3TreeEdge - 22 - level_x);
+                    && g_shown_stage == 3) {
+                    // Mirrored at the edge itself up to the line's seam (the hole's rim closing
+                    // without a break), then about the middle of the hole (the trunk's left side
+                    // as its right, closing it about 10 pixels on).
+                    const int d = level_x - kStage3TreeEdge;
+                    const int seam = g_tree_seam_ok && line >= 0 && line < 224 ? g_tree_seam[line] : 0;
+                    plane_x += (d < seam ? kStage3TreeEdge - 1 - d : kStage3TreeEdge - 44 - d) - level_x;
                     return true;
                 }
                 if (map_strip_pixel(0, plane_x))
                     return true;                    // (drawn from the map by strip_cache)
                 if (g_strip_full_scroll && view_x < 0 && camera_a >= 0 && level_x < 0) {
                     plane_x += 64;                  // (the level's start, as its textures)
+                    return true;
+                }
+                if (level_start_by_line(view_x, plane_x)) {
+                    plane_x += 64;
                     return true;
                 }
                 return false;
@@ -1984,6 +2223,10 @@ void run_frame(std::vector<uint32_t>* pixels)
                 if (map_strip_pixel(1, plane_x))
                     return true;
                 if (g_strip_full_scroll && view_x < 0 && camera_b >= 0 && camera_b + view_x < 0) {
+                    plane_x += 64;
+                    return true;
+                }
+                if (level_start_by_line(view_x, plane_x)) {
                     plane_x += 64;
                     return true;
                 }
@@ -2018,7 +2261,35 @@ void run_frame(std::vector<uint32_t>* pixels)
                 std::fwrite(tail, sizeof tail, 1, g_scroll_log);
             }
         }
-        if (line < Vdp::kScreenHeight && g_layered) {
+        frame_timing::Scope lines_timed(frame_timing::Lines);
+        if (line < Vdp::kScreenHeight && g_gpu_layers) {
+            g_gpu->scale = 1;
+            g_gpu->layer_sub = kSubpixels;
+            g_gpu->capture_line(g_vdp, line, width + 2 * kLayerMargin, margin + kLayerMargin);
+            int sub_a, sub_b;
+            bool window_line;
+            float* shift = &g_layer_shifts[line * 4];   // (as render_layer_line's)
+            g_gpu->layer_line(line, sub_a, sub_b, window_line, g_layer_backdrop[line]);
+            shift[0] = window_line ? 0.0f : (float)sub_a / kSubpixels;
+            shift[1] = g_smooth_scroll ? (float)g_vdp.sub_sprites_b / kSubpixels : 0.0f;
+            shift[2] = (float)sub_b / kSubpixels;
+            shift[3] = 0.0f;
+            if (g_gpu_layers_check) {                   // the CPU's too: the capture's shifts replayed
+                auto smooth = std::move(g_vdp.smooth_scroll);
+                if (smooth)
+                    g_vdp.smooth_scroll = [](int line, int, int, int, int& sub_a, int& sub_b) {
+                        sub_a = shifts[line][0], sub_b = shifts[line][1];
+                    };
+                float kept[4];
+                std::memcpy(kept, shift, sizeof kept);
+                const uint32_t kept_backdrop = g_layer_backdrop[line];
+                render_layer_line(line, width, margin);
+                g_vdp.smooth_scroll = std::move(smooth);
+                if (std::memcmp(kept, shift, sizeof kept) || kept_backdrop != g_layer_backdrop[line])
+                    std::printf("gpu-layers: frame %d line %d: shifts or backdrop differ\n", native::frame, line);
+            }
+            g_gpu_layers_drawn = true;
+        } else if (line < Vdp::kScreenHeight && g_layered) {
             render_layer_line(line, width, margin);
         } else if (line < Vdp::kScreenHeight && pixels) {
             if (g_gpu) {
@@ -2038,6 +2309,7 @@ void run_frame(std::vector<uint32_t>* pixels)
                 }
             }
         }
+        lines_timed.stop();
         if (line == Vdp::kScreenHeight && g_layered && g_strip_check)
             strip_check_frame();
         if (line == Vdp::kScreenHeight) {
@@ -2206,13 +2478,53 @@ bool parse_press(const std::string& spec, int port, Press& press)
 // `pixels` (headless captures). Returns the texture to show, or 0.
 unsigned gpu_vdp_finish(std::vector<uint32_t>& pixels, int frame, bool read_back)
 {
+    if (g_gpu) {                                    // (lights.h: the glow, the GPU renderer's only)
+        g_gpu->light_list.clear();
+        if (lights::enabled())
+            g_gpu->light_list = lights::shown();
+        g_gpu->darkness = lights::enabled() ? lights::shown_darkness() : 0.0f;
+        g_gpu->ambient = lights::kAmbient;
+        g_gpu->plane_glow = lights::enabled() ? lights::shown_plane_glow() : lights::PlaneGlow{};
+    }
+    // (The layered frame: the display lays the light over it. After render_layers when it draws:
+    // the plane glow reads the frame it uploads.)
+    if (g_gpu && g_layered && !g_gpu_layers_drawn)
+        g_gpu->draw_light_buffer(g_layer_clip, g_gpu_layer_left - kLayerMargin);
+    if (g_gpu && g_layered && g_gpu_layers_drawn) {   // the layers: layered_frame shows them
+        g_gpu_layers_drawn = false;
+        g_gpu->render_layers(g_layer_width, g_gpu_layer_left,
+                             g_smooth_scroll ? g_vdp.sub_sprites_b : 0);
+        g_gpu->draw_light_buffer(g_layer_clip, g_gpu_layer_left - kLayerMargin);
+        g_gpu_layer_frames++;
+        if (g_gpu_layers_check) {
+            static std::vector<uint32_t> got;
+            int differ = 0;
+            for (int i = 0; i < LayeredFrame::kLayers; i++) {
+                g_gpu->read_layer(i, got);
+                const std::vector<uint32_t>& want = g_layer_pixels[i];
+                for (int y = 0; y < Vdp::kScreenHeight; y++)
+                    for (int x = 0; x < g_layer_width; x++) {
+                        const uint32_t g = got[(size_t)y * g_layer_width + x], c = want[(size_t)y * g_layer_width + x];
+                        // (A clear texel's colour doesn't matter: alpha 0 on both is the same.)
+                        if (g != c && ((g >> 24) || (c >> 24))) {
+                            if (differ++ == 0 && ++g_gpu_layer_differ <= 20)
+                                std::printf("gpu-layers: frame %d layer %d differs, first at (%d, %d): GPU %08X, CPU %08X\n",
+                                            frame, i, x, y, g, c);
+                        }
+                    }
+            }
+        }
+        if (g_gpu_layers_check && g_gpu_layer_frames % 300 == 0)   // (Android's window never prints the report)
+            std::printf("gpu-layers: %lld frames checked, %lld differ\n", g_gpu_layer_frames, g_gpu_layer_differ);
+        return 0;
+    }
     if (!g_gpu || g_layered)                        // (layers: drawn on the CPU)
         return 0;
     g_gpu->render(g_gpu_width, g_gpu_left);
     g_gpu_frames++;
     if (g_gpu_check) {
         static std::vector<uint32_t> got;
-        g_gpu->read(got);
+        g_gpu->read(got, true);                     // (the VDP's picture: the CPU draws no glow)
         int differ = 0, first = -1;
         for (size_t i = 0; i < pixels.size() && i < got.size(); i++)
             if (got[i] != pixels[i]) {
@@ -2233,6 +2545,9 @@ void gpu_vdp_report()
 {
     if (g_layers_check)
         std::printf("layers: %lld lines checked, %lld differ\n", g_layer_lines, g_layers_differ);
+    if (g_gpu_layer_frames)
+        std::printf("gpu-layers: %lld frames drawn by the GPU%s\n", g_gpu_layer_frames,
+                    g_gpu_layers_check ? (", " + std::to_string(g_gpu_layer_differ) + " differ").c_str() : "");
     if (g_strip_check) {
         for (int p = 0; p < 3; p++) {
             std::fprintf(g_strip_check, "columns %c", "ABS"[p]);
@@ -2375,7 +2690,7 @@ void usage()
         "  --surround 6|8          --wav in 5.1 or 7.1, as Surround mixes it; with the window, that\n"
         "                          output whatever the device reports (testing a virtualizer)\n"
         "  --cheat NAME            a cheat on (repeatable): invincibility, infinite-lives, max-power,\n"
-        "                          infinite-continues\n"
+        "                          infinite-continues, rapid-fire, fast-movement, fast-charge\n"
         "  --stage N               start at stage N (1-8), as Debug > Stage Select does\n"
         "  --credits               start the credits, as Debug > View Credits does\n"
         "  --ship S                the Bioship --stage picks: 1-4 or Orestes, Electra, Hecuba, Polyxena\n"
@@ -2400,6 +2715,15 @@ void usage()
         "  --log-scroll FILE       each frame's per-line scroll and the cameras (tools/scroll_study.py)\n"
         "  --refresh HZ            the window takes the display to run at HZ (testing the pacing)\n"
         "  --pacing-log            the window prints, each second, how many pictures game frames got\n"
+        "  --smooth-enemies        Smooth Animations: large enemies get a new pose every frame\n"
+        "  --smooth-time           print what Smooth Animations costs, every 300 frames\n"
+        "  --glow                  Lighting Effects: shots, explosions, stage 1's sheath (GPU renderer only)\n"
+        "  --dark-cave             Dark Cave: stage 4 in the dark (GPU renderer only)\n"
+        "  --frame-time            the window prints where each frame's time goes, every 5 seconds\n"
+        "  --gpu-layers-check      the window draws the upscalers' layers on the CPU too, and compares\n"
+        "  --perf-hint off|MS      Android: performance hints off, or each frame's target (16.7)\n"
+        "  --no-fast-core          Android: don't keep the game thread on the fastest core(s)\n"
+        "  --settings-dir DIR      settings, saves and screenshots from DIR (as BHB_SETTINGS_DIR)\n"
         "  --smooth-scroll         Smooth Scrolling: 8 texels a game pixel, planes moved by fractions\n"
         "  --gpu-vdp               draw with the GPU renderer (headless: through a hidden window)\n"
         "  --gpu-vdp-check         draw every frame with both renderers and compare them\n"
@@ -2468,8 +2792,38 @@ void show_console()
 #endif
 }
 
+#ifdef __ANDROID__
+// Android has no terminal: the port's messages (stdout and stderr) go to the system log, tag BHB
+// (adb logcat -s BHB), line by line, from a thread reading a pipe.
+void log_to_logcat()
+{
+    static int pipe_ends[2];
+    if (pipe(pipe_ends) != 0)
+        return;
+    std::setvbuf(stdout, nullptr, _IOLBF, 0);
+    std::setvbuf(stderr, nullptr, _IONBF, 0);
+    dup2(pipe_ends[1], 1);
+    dup2(pipe_ends[1], 2);
+    std::thread([] {
+        std::string line;
+        char buffer[512];
+        for (ssize_t n; (n = read(pipe_ends[0], buffer, sizeof(buffer))) > 0;)
+            for (ssize_t i = 0; i < n; i++) {
+                if (buffer[i] == '\n') {
+                    __android_log_write(ANDROID_LOG_INFO, "BHB", line.c_str());
+                    line.clear();
+                } else
+                    line += buffer[i];
+            }
+    }).detach();
+}
+#endif
+
 int main(int argc, char** argv)
 {
+#ifdef __ANDROID__
+    log_to_logcat();
+#endif
     for (int i = 1; i < argc; i++) {
         const std::string a = argv[i];
         if (a == "--console" || a == "--pacing-log" || a == "--frames" || a == "--coverage" || a == "--jumps" || a == "--help" || a == "-h") {
@@ -2560,16 +2914,21 @@ int main(int argc, char** argv)
             else if (c == "infinite-lives") g_cheats.infinite_lives = true;
             else if (c == "max-power") g_cheats.max_power = true;
             else if (c == "infinite-continues") g_cheats.infinite_continues = true;
+            else if (c == "rapid-fire") g_cheats.rapid_fire = true;
+            else if (c == "fast-movement") g_cheats.fast_movement = true;
+            else if (c == "fast-charge") g_cheats.fast_charge = true;
             else {
-                std::fprintf(stderr, "--cheat: invincibility, infinite-lives, max-power or infinite-continues\n");
+                std::fprintf(stderr, "--cheat: invincibility, infinite-lives, max-power, infinite-continues, "
+                                     "rapid-fire, fast-movement or fast-charge\n");
                 return 1;
             }
+            g_cli_cheats = g_cheats;
         }
         else if (a == "--ship") {
             const std::string s = next();
             start_ship = -1;
             for (int i = 0; i < kShips; i++)
-                if (s == std::to_string(i + 1) || _stricmp(s.c_str(), kShipNames[i]) == 0)
+                if (s == std::to_string(i + 1) || SDL_strcasecmp(s.c_str(), kShipNames[i]) == 0)
                     start_ship = i;
             if (start_ship < 0) {
                 std::fprintf(stderr, "--ship: 1-4 or a name (Orestes, Electra, Hecuba, Polyxena)\n");
@@ -2606,7 +2965,25 @@ int main(int argc, char** argv)
         else if (a == "--trace-vdp") g_vdp.trace = true;
         else if (a == "--gpu-vdp") gpu_vdp = 1;
         else if (a == "--smooth-scroll") g_smooth_scroll = true;
+        else if (a == "--smooth-enemies") smooth_enemies::set_enabled(true);
+        else if (a == "--smooth-time") smooth_enemies::set_timing(true);
+        else if (a == "--glow") g_cli_glow = true;
+        else if (a == "--dark-cave") g_cli_dark_cave = true;
+        else if (a == "--frame-time") frame_timing::set_enabled(true);
+        else if (a == "--settings-dir") SDL_setenv_unsafe("BHB_SETTINGS_DIR", next().c_str(), 1);
         else if (a == "--layers-check") g_layers_check = true;
+        else if (a == "--gpu-layers-check") g_gpu_layers_check = true;
+        else if (a == "--no-fast-core") {
+#ifdef __ANDROID__
+            android_pacing_set_fast_core(false);
+#endif
+        }
+        else if (a == "--perf-hint") {              // (Android: off, or the frame's target in ms)
+            const std::string v = next();
+#ifdef __ANDROID__
+            android_pacing_set_hint(v == "off" ? 0.0 : std::atof(v.c_str()));
+#endif
+        }
         else if (a == "--strip-check") g_strip_check = std::fopen(next().c_str(), "w");
         else if (a == "--gpu-vdp-check") gpu_vdp = 2;
         else if (a == "--no-native") use_native = false;
@@ -2622,6 +2999,16 @@ int main(int argc, char** argv)
         }
     }
 
+    bool rom_picked = false;
+#ifdef __ANDROID__
+    // Android: the copy kept in the app's storage, else the system's file picker (first start).
+    if (rom_path.empty())
+        rom_path = android_kept_rom();
+    if (rom_path.empty() && !headless) {
+        rom_path = android_pick_rom([](const std::vector<uint8_t>& rom) { return sha1_hex(rom) == kRomSha1; });
+        rom_picked = true;
+    }
+#endif
     if (rom_path.empty())
         rom_path = find_rom();
     std::ifstream rf(fs::u8path(rom_path), std::ios::binary);
@@ -2639,7 +3026,7 @@ int main(int argc, char** argv)
                 sha1 == kRomSha1 ? " (Bio-Hazard Battle, UE)" : " (NOT the expected dump)");
     if (g_bus.rom.size() != kRomSize)
         std::printf("warning: expected %zu bytes\n", kRomSize);
-    if (sha1 != kRomSha1 && !headless)
+    if (sha1 != kRomSha1 && !headless && !rom_picked)     // (Android's picker has asked already)
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Bio-Hazard Battle",
                                  "The ROM found isn't the US/European Genesis release the port is made for (its SHA-1 "
                                  "differs). It may not work properly.", nullptr);
@@ -2761,6 +3148,9 @@ int main(int argc, char** argv)
         };
         host.wide_play_available = wide_play_available;
         host.set_no_slowdown = [](bool on) { g_no_slowdown = on; };
+        host.set_smooth_enemies = [](bool on) { smooth_enemies::set_enabled(on); };
+        host.set_glow = [](bool on) { lights::set_lighting(on || g_cli_glow); };
+        host.set_dark_cave = [](bool on) { lights::set_dark_cave(on || g_cli_dark_cave); };
         host.set_smooth_scroll = [](bool on) {
             if (on != g_smooth_scroll)
                 g_smoother.reset();
@@ -2780,10 +3170,22 @@ int main(int argc, char** argv)
             f.clip_right = g_layer_clip;
             f.shifts = g_layer_shifts;
             f.backdrop = g_layer_backdrop;
+            if (g_gpu_layers) {                     // (drawn by render_layers: no upload)
+                f.textures = g_gpu->layer_textures();
+                f.empty = 0;
+                f.has_area = 0;
+            }
             return true;
         };
         host.set_cheats = [](const Cheats& c) {
-            g_cheats = c;
+            g_cheats = c;                           // (with those --cheat asked for, as well)
+            g_cheats.invincibility |= g_cli_cheats.invincibility;
+            g_cheats.infinite_lives |= g_cli_cheats.infinite_lives;
+            g_cheats.max_power |= g_cli_cheats.max_power;
+            g_cheats.infinite_continues |= g_cli_cheats.infinite_continues;
+            g_cheats.rapid_fire |= g_cli_cheats.rapid_fire;
+            g_cheats.fast_movement |= g_cli_cheats.fast_movement;
+            g_cheats.fast_charge |= g_cli_cheats.fast_charge;
             update_wide_play();                     // (the ROM patches among them)
         };
         host.reset = [&] {                          // Game > Reset: the power switched off and on
@@ -2800,6 +3202,9 @@ int main(int argc, char** argv)
             native::frame = ++frame;
             g_bus.buttons[0] = pad1;
             g_bus.buttons[1] = pad2;
+            for (const Press& p : presses)          // (--press: as headless, with the player's own)
+                if (frame >= p.first && frame <= p.last && (!p.period || (frame - p.first) / p.period % 2 == 0))
+                    g_bus.buttons[p.port] |= p.button;
             for (const Poke& p : pokes)
                 if (p.frame == 0 || p.frame == frame)
                     g_bus.ram[p.address] = p.value;
@@ -2869,6 +3274,20 @@ int main(int argc, char** argv)
         host.frame_texture = [&](std::vector<uint32_t>& pixels) {
             return gpu_vdp_finish(pixels, frame, false);
         };
+        host.set_glow_bake = [](bool bake) {
+            if (g_gpu)
+                g_gpu->bake_lights = bake;
+        };
+        host.glow_overlay = [](GlowOverlay& o) {
+            o = GlowOverlay{};
+            if (!g_gpu)
+                return;
+            o.texture = g_gpu->light_texture();
+            o.hud_top = g_gpu->hud_top();
+            o.gain = g_gpu->glow_gain;
+            o.darkness = g_gpu->darkness;
+            o.ambient = g_gpu->ambient;
+        };
         host.go_to_credits = [&]() {                    // Debug > View Credits
             host.reset();
             start_credits(frame);
@@ -2890,6 +3309,10 @@ int main(int argc, char** argv)
         else
             std::fprintf(stderr, "gpu-vdp: no OpenGL context: %s\n", SDL_GetError());
     }
+    lights::set_lighting(g_cli_glow && g_gpu);      // (the lighting is the GPU renderer's)
+    lights::set_dark_cave(g_cli_dark_cave && g_gpu);
+    if ((g_cli_glow || g_cli_dark_cave) && !g_gpu)
+        std::fprintf(stderr, "--glow and --dark-cave need the GPU renderer (--gpu-vdp)\n");
     std::FILE* hashes = hash_path.empty() ? nullptr : std::fopen(hash_path.c_str(), "w");
     if (!every_dir.empty())
         fs::create_directories(every_dir);

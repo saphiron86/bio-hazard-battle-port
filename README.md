@@ -2,7 +2,7 @@
 
 > **AI disclosure:** This project was made with extensive use of AI. Most of the code, tools and documentation were written by Claude, Anthropic's AI coding assistant, under my direction: I chose the features, play-tested the changes and decided what went in. Expect the kinds of mistakes AI-written code can contain, and please report any you find in [Issues](https://github.com/saphiron86/bio-hazard-battle-port/issues).
 
-An unofficial PC port of the US and European Sega Genesis release of *Bio-Hazard Battle* (1992), with a widescreen play area, twin-stick aiming, no slowdown, smoother scrolling and modern display and sound options.
+An unofficial PC (Windows and Linux) and Android port of the US and European Sega Genesis release of *Bio-Hazard Battle* (1992), with a widescreen play area, twin-stick aiming, no slowdown, smoother scrolling and modern display and sound options.
 
 **No game data is included.** This repository contains no ROM, graphics, sound, level data or game code. The port runs the game from your own dump of the cartridge.
 
@@ -17,21 +17,41 @@ An unofficial PC port of the US and European Sega Genesis release of *Bio-Hazard
 - **Twin-Stick:** aim the Power Star with a controller's right stick or the mouse while you fly, for one or two players.
 - **No Slowdown:** busy scenes run at full speed.
 - **Smooth Scrolling:** the backgrounds move in even steps, using fractions of a pixel.
+- **Smooth Animations:** large enemies such as the giant centipede get a new pose every frame.
+- **Lighting Effects:** shots, explosions and glowing creatures light up the scene around them, and Dark Cave makes stage 4's caves dark but for that light.
 - **Display options:** HQ2x-HQ4x and cleanEdge upscalers, scanlines, and a CRT shader with adjustable mask, glow and curvature.
 - **Sound options:** effects on channels of their own so they don't cut off the music, 5.1 and 7.1 surround, cleaner FM and square-wave chips, and volume sliders.
 - **Save states:** five slots, each with a picture.
-- **Cheats:** invincibility, infinite lives and continues, and full weapon power.
-- **Controllers:** remappable keyboard and controller buttons, with tabs of their own for Twin-Stick.
+- **Cheats:** invincibility, infinite lives and continues, full weapon power, rapid fire, fast movement and a fast Plasma Wall charge.
+- **Controllers and touch:** remappable keyboard and controller buttons, with tabs of their own for Twin-Stick, and on-screen controls on Android.
 - **Color Vision Deficiency settings:** recolour the game for protanopia, deuteranopia or tritanopia.
 - **Screenshots:** F12 or the Share button saves a PNG.
 
 ## How to play
 
-You need your own dump of the US/European release: a 1,048,576-byte (1 MB) `.bin`, `.gen` or `.md` file, SHA-1 `dca9d505302ce9ff1f98c4da95505139c7d3cafc`, CRC32 `95B0EA2B`. Windows is the only system the port has been built and tested on so far.
+You need your own dump of the US/European release: a 1,048,576-byte (1 MB) `.bin`, `.gen` or `.md` file, SHA-1 `dca9d505302ce9ff1f98c4da95505139c7d3cafc`, CRC32 `95B0EA2B`. Download the latest release from the [Releases](https://github.com/saphiron86/bio-hazard-battle-port/releases) page, or [build the port](#building) yourself.
 
-1. Download `bhb-port-windows.zip` from the [Releases](https://github.com/saphiron86/bio-hazard-battle-port/releases) page and unzip it anywhere, or [build the port](#building) yourself.
-2. Put your ROM in the `rom` folder beside `bhb.exe` (or in the repository's `rom` folder, if you built it).
+### Windows
+
+1. Unzip `bhb-port-windows.zip` anywhere.
+2. Put your ROM in the `rom` folder beside `bhb.exe`.
 3. Start `bhb.exe`. F1, or a controller's View button, opens the menu.
+
+### Linux
+
+64-bit Linux with glibc 2.29 or later (SteamOS, Bazzite, Ubuntu 20.04 and newer, and most other current distributions) and OpenGL 3.3.
+
+1. Unpack `bhb-port-linux.tar.gz` anywhere.
+2. Put your ROM in the `rom` folder beside `bhb`.
+3. Start `bhb`. It starts fullscreen; F11 switches to a window.
+
+### Android
+
+Android 7.0 or later, on a 64-bit phone with OpenGL ES 3.0.
+
+1. Download `bhb-port-android.apk` on the phone and open it (Android asks you to allow installs from your browser or file manager first).
+2. On first start, pick your ROM with the file picker. It is copied into the app, so it is asked for only once.
+3. Play with the on-screen controls or a USB or Bluetooth controller. The menu button, or Back, opens the menu.
 
 ### Controls
 

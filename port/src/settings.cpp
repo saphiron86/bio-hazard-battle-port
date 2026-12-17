@@ -73,6 +73,9 @@ const Entry kEntries[] = {
     entry("widescreen", FIELD(widescreen)),
     entry("no_slowdown", FIELD(no_slowdown)),
     entry("smooth_scrolling", FIELD(smooth_scroll)),
+    entry("smooth_enemy_animation", FIELD(smooth_enemies)),
+    entry("lighting_effects", FIELD(lighting)),
+    entry("dark_cave", FIELD(dark_cave)),
     entry("extra_sound_channels", FIELD(extra_channels)),
     entry("twin_stick", FIELD(twin_stick)),
     entry("clear_fm", FIELD(clear_fm)),
@@ -84,6 +87,9 @@ const Entry kEntries[] = {
     entry("custom_widescreen", FIELD(custom.widescreen)),
     entry("custom_no_slowdown", FIELD(custom.no_slowdown)),
     entry("custom_smooth_scrolling", FIELD(custom.smooth_scroll)),
+    entry("custom_smooth_enemy_animation", FIELD(custom.smooth_enemies)),
+    entry("custom_lighting_effects", FIELD(custom.lighting)),
+    entry("custom_dark_cave", FIELD(custom.dark_cave)),
     entry("custom_extra_sound_channels", FIELD(custom.extra_channels)),
     entry("custom_twin_stick", FIELD(custom.twin_stick)),
     entry("custom_clear_fm", FIELD(custom.clear_fm)),
@@ -94,6 +100,9 @@ const Entry kEntries[] = {
     entry("cheat_infinite_lives", FIELD(cheats.infinite_lives)),
     entry("cheat_max_power", FIELD(cheats.max_power)),
     entry("cheat_infinite_continues", FIELD(cheats.infinite_continues)),
+    entry("cheat_rapid_fire", FIELD(cheats.rapid_fire)),
+    entry("cheat_fast_movement", FIELD(cheats.fast_movement)),
+    entry("cheat_fast_charge", FIELD(cheats.fast_charge)),
     entry("debug_ship", FIELD(debug_ship)),
     entry("save_slot", FIELD(save_slot)),
     entry("check_for_updates", FIELD(check_for_updates)),
@@ -154,6 +163,7 @@ Settings load_settings()
     bool audio_look_saved = false;                  // (a file from before Extra Sound Channels and Surround hasn't them)
     bool twin_stick_saved = false;                  // (nor one from before Twin-Stick)
     bool filters_saved = false;                     // (nor Clear FM, Clean PSG, Model 1 Low-Pass)
+    bool lighting_saved = false;                    // (nor Lighting Effects and Dark Cave)
     while (std::getline(file, line)) {
         size_t equals = line.find('=');
         if (line.empty() || line[0] == '#' || equals == std::string::npos)
@@ -162,6 +172,7 @@ Settings load_settings()
         audio_look_saved |= key == "extra_sound_channels";
         twin_stick_saved |= key == "twin_stick";
         filters_saved |= key == "clear_fm";
+        lighting_saved |= key == "lighting_effects";
         for (const Entry& e : kEntries)
             if (key == e.key)
                 e.set(settings, value);
@@ -182,6 +193,11 @@ Settings load_settings()
         settings.clean_psg = look.clean_psg;
         settings.low_pass = look.low_pass;
     }
+    if (!lighting_saved && (Mode)settings.mode != Mode::Custom) {
+        const Look look = mode_look((Mode)settings.mode);
+        settings.lighting = look.lighting;
+        settings.dark_cave = look.dark_cave;
+    }
     settings.surround_lfe = settings.surround_lfe == 120 ? 120 : 80;
     settings.mouse_sensitivity = std::clamp(settings.mouse_sensitivity, 5, 200);
     for (int* volume : {&settings.master_volume, &settings.music_volume, &settings.effects_volume})
@@ -195,7 +211,7 @@ Look mode_look(Mode mode)
 {
     if (mode != Mode::Classic)
         return Look{};
-    Look look{false, false, false, false, false, false, false, false, false};
+    Look look{false, false, false, false, false, false, false, false, false, false, false, false};
     look.low_pass = true;                           // (the console's sound)
     return look;
 }
@@ -203,7 +219,7 @@ Look mode_look(Mode mode)
 Look look_of(const Settings& s)
 {
     return {s.widescreen, s.no_slowdown, s.smooth_scroll, s.extra_channels, s.surround, s.twin_stick,
-            s.clear_fm, s.clean_psg, s.low_pass};
+            s.clear_fm, s.clean_psg, s.low_pass, s.smooth_enemies, s.lighting, s.dark_cave};
 }
 
 void set_look(Settings& s, const Look& look)
@@ -217,6 +233,9 @@ void set_look(Settings& s, const Look& look)
     s.clear_fm = look.clear_fm;
     s.clean_psg = look.clean_psg;
     s.low_pass = look.low_pass;
+    s.smooth_enemies = look.smooth_enemies;
+    s.lighting = look.lighting;
+    s.dark_cave = look.dark_cave;
 }
 
 void save_settings(const Settings& settings)

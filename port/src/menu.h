@@ -38,6 +38,7 @@ struct MenuState {
     bool no_slowdown;           // Enhancements > Gameplay > No Slowdown, as it is now
     bool twin_stick;            // Enhancements > Gameplay > Twin-Stick, as it is set
     bool smooth_scroll;         // Enhancements > Graphics > Smooth Scrolling, as it is set
+    bool smooth_enemies;        // Enhancements > Graphics > Smooth Animations, as it is set
     bool extra_channels;        // Enhancements > Audio > Extra Sound Channels, as it is set
     bool surround;              // Enhancements > Audio > Surround: Auto (true) or Off
     bool clear_fm, clean_psg, low_pass;   // Enhancements > Audio > Clear FM, Clean PSG, Model 1 Low-Pass
@@ -53,9 +54,11 @@ struct MenuState {
     bool gpu_running;           // the GPU renderer draws now (it may not start)
     bool check_for_updates;     // Game > Check for Updates, as it is set
     const char* update_tag;     // a newer release's tag (nullptr: none found)
+    bool lighting;              // Enhancements > Graphics > Lighting Effects, as it is set
+    bool dark_cave;             // Enhancements > Graphics > Dark Cave, as it is set
 };
 
-enum class MenuAction { None, Reset, Exit, ToggleWidescreen, ToggleNoSlowdown, ToggleTwinStick, ToggleSmoothScroll, ToggleExtraChannels, ToggleSurround, ToggleClearFm, ToggleCleanPsg, ToggleLowPass, SetMode, ToggleFullscreen, OpenSettingsFolder, ToggleGpuRenderer, SaveState, LoadState, ChooseSaveSlot, GoToStage, ViewCredits, OpenReleases, ToggleUpdateCheck };
+enum class MenuAction { None, Reset, Exit, ToggleWidescreen, ToggleNoSlowdown, ToggleTwinStick, ToggleSmoothScroll, ToggleSmoothEnemies, ToggleLighting, ToggleDarkCave, ToggleExtraChannels, ToggleSurround, ToggleClearFm, ToggleCleanPsg, ToggleLowPass, SetMode, ToggleFullscreen, OpenSettingsFolder, ToggleGpuRenderer, SaveState, LoadState, ChooseSaveSlot, GoToStage, ViewCredits, OpenReleases, ToggleUpdateCheck };
 
 struct MenuChoice {
     MenuAction action = MenuAction::None;

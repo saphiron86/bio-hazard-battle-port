@@ -75,6 +75,7 @@ void Vdp::write_port(uint32_t port, uint16_t value)
                 length = 0x10000;
             vram_writes++;
             for (int i = 0; i < length; i++) {
+                mark_vram(address);
                 vram[(address ^ 1) & 0xFFFF] = value >> 8;
                 address += reg[15];
             }
@@ -118,6 +119,7 @@ void Vdp::write_data(uint16_t value)
     case 0x01: {                                    // VRAM; an odd address swaps the bytes
         uint32_t a = address & 0xFFFF;
         vram_writes++;
+        mark_vram(a);
         vram[a] = value >> 8;
         vram[a ^ 1] = value & 0xFF;
         break;
@@ -148,6 +150,7 @@ void Vdp::do_dma()
         uint16_t source = reg[21] | reg[22] << 8;
         vram_writes++;
         for (int i = 0; i < length; i++) {
+            mark_vram(address);
             vram[address & 0xFFFF] = vram[source++];
             address += reg[15];
         }
@@ -217,6 +220,8 @@ bool Vdp::load_state(StateReader& r)
     hint_counter = r.get<int32_t>();
     vcounter = r.get<int32_t>();
     vram_writes++;                                  // (--gpu-vdp's copies: all of VRAM is new)
+    for (uint64_t& d : vram_dirty)
+        d = ~0ull;
     return r.ok();
 }
 
@@ -1223,9 +1228,15 @@ void Vdp::render_pixels(int line, uint32_t* out, int width, int left, int scale,
             if (a) layers->layer[pri_a ? LineLayers::AHigh : LineLayers::ALow][ox] = colors[a];
             if (s && sprite_on_b[ox]) layers->layer[pri_s ? LineLayers::SpritesB : LineLayers::SpritesBLow][ox] = colors[s];
             else if (s) layers->layer[pri_s ? LineLayers::SpritesHigh : LineLayers::SpritesLow][ox] = colors[s];
-            else if ((over >> 24) >= 128)           // the layers keep pixels whole
+            else if (over >> 24) {
+                // The layers keep pixels whole: a see-through overlay pixel is laid over what lies
+                // beneath it here (as the flat line has it), and kept whole in the sprites' layer.
+                const int under = over_priority ? (a && pri_a ? a : b && pri_b ? b : a ? a : b)
+                                                : (a && !pri_a ? a : b && !pri_b ? b : 0);
+                const uint32_t beneath = under ? colors[under] : backdrop;
                 layers->layer[over_priority ? LineLayers::SpritesHigh : LineLayers::SpritesLow][ox] =
-                    0xFF000000u | over;
+                    0xFF000000u | blend(beneath, over, over >> 24);
+            }
             continue;
         }
         int pixel;
