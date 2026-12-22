@@ -543,14 +543,11 @@ MenuChoice menu_frame(const MenuState& state)
                                           "centipedes, palm trees, dragonflies, winged worms, the finned serpent and\n"
                                           "the crab-walker) move with a new pose every frame, made from the game's\n"
                                           "own drawings. The crab-walker is shown 4 frames late to glide between steps.");
-                if (ImGui::MenuItem("Lighting Effects", nullptr, state.lighting && gpu, gpu))
+                if (ImGui::MenuItem("Visual Effects", nullptr, state.lighting && gpu, gpu))
                     choice.action = MenuAction::ToggleLighting;
                 ImGui::SetItemTooltip("%s", !gpu ? "Needs the GPU renderer (Debug > GPU Renderer)."
-                                                 : "Shots and bullets glow in their own colours and light up what is\n"
-                                                   "round them; explosions flash and throw sparks and embers; the\n"
-                                                   "Bioship glows with heat as it falls through the atmosphere in stage 1;\n"
-                                                   "creatures and crystals glow softly, stage 4's crystal caves too;\n"
-                                                   "a beaten boss goes out in a blaze.");
+                                                 : "Adds many modern visual effects to the game: glows, sparks, smoother\n"
+                                                   "skies and more. Only the picture changes; the game plays the same.");
                 if (ImGui::MenuItem("Dark Cave", nullptr, state.dark_cave && gpu, gpu))
                     choice.action = MenuAction::ToggleDarkCave;
                 ImGui::SetItemTooltip("%s", !gpu ? "Needs the GPU renderer (Debug > GPU Renderer)."
@@ -713,6 +710,11 @@ MenuChoice menu_frame(const MenuState& state)
                 ImGui::EndMenu();
             }
             ImGui::SetItemTooltip("The Bioship Stage Select starts with. Remembered between runs.");
+            if (ImGui::MenuItem("Original Stage Select"))
+                choice.action = MenuAction::OriginalStageSelect;
+            ImGui::SetItemTooltip("Opens the game's own hidden stage select, as its code on the title screen\n"
+                                  "does (a reset, then the code entered by itself in a moment). Player Select\n"
+                                  "follows, for a one-player game.");
             if (ImGui::MenuItem("View Credits"))
                 choice.action = MenuAction::ViewCredits;
             ImGui::SetItemTooltip("Shows the staff credits, as the game's own code on the title screen\n"

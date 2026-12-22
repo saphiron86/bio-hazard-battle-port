@@ -53,7 +53,7 @@ F12, or the Share button on a controller, saves a picture of the game as a PNG f
 ## Mode
 
 **Modern** (F2)
-: The game updated: Widescreen, No Slowdown, Twin-Stick, Smooth Scrolling, Smooth Animations, Lighting Effects, Dark Cave, Extra Sound Channels, Surround, Clear FM and Clean PSG. This is the mode on first launch.
+: The game updated: Widescreen, No Slowdown, Twin-Stick, Smooth Scrolling, Smooth Animations, Visual Effects, Dark Cave, Extra Sound Channels, Surround, Clear FM and Clean PSG. This is the mode on first launch.
 
 **Classic** (F3)
 : The original game, as on the console: 4:3, slowdown included, the Power Star trailing the ship, in stereo, with effects taking the music's channels, through the first console's output filter (Model 1 Low-Pass).
@@ -99,10 +99,10 @@ The upscalers, scanlines, the CRT shader, the volumes and the cheats are yours t
 : The backgrounds, and everything moving with them, scroll in even steps using fractions of a pixel, instead of the game's uneven whole-pixel steps. Needs the GPU renderer.
 
 **Smooth Animations**
-: Some large enemies get a new pose every frame instead of a new drawing every few frames: the rail gunner's barrel, the giant centipedes, the spinning palm trees, the dragonflies, the winged worms, stage 7's winged worm, the finned serpent and the crab-walker. Only the picture changes; the game plays the same. Needs the GPU renderer. See [Smooth animations](graphics.md#smooth-animations).
+: Many enemies get a new pose every frame instead of a new drawing every few frames: the finned serpent, bees and squids of stage 1; the rail gunner's barrel, homing missiles and shell flyers' tails of stage 2; the giant centipedes, winged worms, dragonflies, spinning palm trees and crab-walker of stage 3; the slime, pink columns, worms, bats and blue drip creature of stage 4; stage 5's jellyfish; stage 7's winged worm; and stage 8's viruses. Only the picture changes; the game plays the same. Needs the GPU renderer. See [Smooth animations](graphics.md#smooth-animations).
 
-**Lighting Effects**
-: Shots and bullets glow in their own colours and light up what is round them; explosions flash and throw sparks that cool to embers; in stage 1 the Bioship glows with the heat of its fall through the atmosphere; jellyfish, see-through fish and crystals glow softly, and stage 4's crystal caves glow in their own changing colours, with glints on the crystals' points; a beaten boss goes out in a blaze of light and sparks. Only the picture changes; the game plays the same. Needs the GPU renderer.
+**Visual Effects**
+: Adds many modern visual effects to the game. Shots and bullets glow in their own colours and light up what is round them; explosions flash and throw sparks that cool to embers; stage 1's dithered sky, clouds and star dust are blended smooth, with an aurora over the planet while the ship is still in space (the ending's climb back to the mother ship too), and the Bioship glows with the heat of its fall through the atmosphere; jellyfish, see-through fish and crystals glow softly, and stage 4's crystal caves glow in their own changing colours, with glints on the crystals' points; a beaten boss goes out in a blaze of light and sparks. Only the picture changes; the game plays the same. Needs the GPU renderer. The Bond bursts in a smooth bubble, and the Spin Laser spins as a double helix, with the Power Star rolling smoothly behind it. The Bioships tilt smoothly as they climb and dive, and Electra and Polyxena move smoothly at rest; Orestes' blue sail glows softly, and Hecuba leaves a soft, glowing plume. Other stages' dither is blended smooth as well: stage 2's clouds, stage 3's clouds and mountains, stage 6's clouds and destroyer, and stage 7's sky. Stage 2's towers get distant snakes and tentacles, and stage 4's lava lake is a drifting crust with molten cracks that lights the cave.
 
 **Dark Cave**
 : Stage 4's caves are dark, lit by a light round the Bioship, the Power Star, the shots and explosions, with a faint light on every enemy so none is hidden. Needs the GPU renderer.
@@ -166,6 +166,9 @@ The cheats never apply in the attract demo.
 **Ship Type**
 : The Bioship Stage Select starts with.
 
+**Original Stage Select**
+: Opens the game's own hidden stage select screen, which normally takes a code on the title screen. Player Select follows, for a one-player game.
+
 **View Credits**
 : Shows the staff credits.
 
@@ -173,7 +176,7 @@ The cheats never apply in the attract demo.
 : Shows the stage and where its camera is in the level, in the top right corner. Useful for reporting where something went wrong.
 
 **GPU Renderer**
-: On by default. Draws the console's picture on the graphics card instead of the CPU: the same picture, with less work for the CPU. Smooth Scrolling, Smooth Animations, Lighting Effects, Dark Cave and the upscalers need it.
+: On by default. Draws the console's picture on the graphics card instead of the CPU: the same picture, with less work for the CPU. Smooth Scrolling, Smooth Animations, Visual Effects, Dark Cave and the upscalers need it.
 
 **Open Settings Folder**
 : Opens the folder that holds `settings.ini`, the save states (`states`) and the screenshots (`screenshots`): `%APPDATA%\BioHazardBattle\Port`. Delete `settings.ini` to go back to the defaults.
@@ -188,6 +191,7 @@ These work with the game window. `--help` lists the rest, most of them for [runn
 | `--stage N` | Start at stage N (1-8) |
 | `--ship S` | The Bioship `--stage` starts with: 1-4, or its name |
 | `--credits` | Start the credits |
+| `--stage-select` | Open the game's own stage select screen |
 | `--surround 6`, `--surround 8` | Send 5.1 or 7.1 whatever the sound device reports, for headphone virtualizers |
 | `--no-native` | Run the game's code on the interpreter instead of the [translator](native.md) |
 | `--console` | Also show a terminal with the port's messages |

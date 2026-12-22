@@ -163,7 +163,7 @@ Settings load_settings()
     bool audio_look_saved = false;                  // (a file from before Extra Sound Channels and Surround hasn't them)
     bool twin_stick_saved = false;                  // (nor one from before Twin-Stick)
     bool filters_saved = false;                     // (nor Clear FM, Clean PSG, Model 1 Low-Pass)
-    bool lighting_saved = false;                    // (nor Lighting Effects and Dark Cave)
+    bool lighting_saved = false;                    // (nor Visual Effects and Dark Cave)
     while (std::getline(file, line)) {
         size_t equals = line.find('=');
         if (line.empty() || line[0] == '#' || equals == std::string::npos)

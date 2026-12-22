@@ -374,6 +374,20 @@ public:
     // sub_sprites_b right of their position, the rest (placed on the screen) where they are, not
     // with plane A's shift. Entries past the end count as on the screen.
     std::vector<uint8_t> sprite_level, extra_sprite_level;
+    // Sprites the GPU renderer draws its own way (lights::own_drawing: 1 the dithering blended
+    // out, 2-4 the Spin Laser's double helix at power 1-3, 7 a cloud, blended too; from $80, the Power Star or its flash:
+    // drawn from own_pictures[bits 0-1], whose top is bits 4-6 lines above the sprite's), by
+    // table index and among extra_sprites; empty: none. The CPU renderer draws them as they are.
+    std::vector<uint8_t> soft_sprites, soft_extra_sprites;
+    // Also $40 | player | 8 for its first: a Bioship's sprites, drawn as ships.h's pose of it in
+    // place of them all, its top left (dx, dy) from that first one's.
+    struct OwnShip {
+        int ship = -1, tilt = 0, clock = 0, dx = 0, dy = 0;
+    } own_ships[2];
+    const uint8_t* own_rom = nullptr;
+    size_t own_rom_size = 0;
+    const float* own_pictures[4] = {};  // (power_star.h's, by player: the star's, then the flash's)
+    int helix_phase = 0;        // the helix's turn (0-7, a loop's length; two to a whole turn)
     // Optional, for frames drawn between two game frames: an extra offset for the sprite at
     // `index` in the sprite table (attribute word `attr`) on `line`, dx in 1/scale pixels
     // (right) and dy in lines (down).

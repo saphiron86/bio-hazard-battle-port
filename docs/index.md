@@ -20,7 +20,8 @@ An unofficial PC port of the US and European Sega Genesis release of *Bio-Hazard
 - **Twin-Stick:** aim the Power Star with the right stick or the mouse while you fly.
 - **No Slowdown:** busy scenes run at full speed.
 - **Smooth Scrolling:** the backgrounds move in even steps, using fractions of a pixel.
-- **Smooth Animations:** large enemies such as the giant centipede get a new pose every frame.
+- **Smooth Animations:** many of the enemies, from the giant centipede to the homing missiles, get a new pose every frame.
+- **Visual Effects:** shots, explosions and glowing creatures light up the scene around them, and skies, clouds and mountains are blended smooth in place of their dither.
 - **Sound:** effects that no longer cut off the music, 5.1 and 7.1 surround, and cleaner sound chips.
 
 ## Don't want all of that?

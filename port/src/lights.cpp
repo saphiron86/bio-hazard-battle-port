@@ -4,10 +4,13 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <iterator>
 #include <unordered_map>
 
+#include "power_star.h"
 #include "smooth_enemies.h"
+#include "ships.h"
 
 namespace lights {
 namespace {
@@ -15,6 +18,12 @@ namespace {
 bool g_lighting = false, g_dark_cave = false;
 std::vector<Light> g_built, g_sent, g_shown;   // (built; sent with the table; in the frame drawn)
 PlaneGlow g_glow_built, g_glow_sent, g_glow_shown;
+Sky g_sky_built, g_sky_sent, g_sky_shown;
+const scenery::Picture *g_scenery_built = nullptr, *g_scenery_sent = nullptr, *g_scenery_shown = nullptr;
+int g_scenery_ticks = 0, g_scenery_last = -1;    // (frames played in stage 2; the game's own count, $F1EE)
+std::vector<SmoothColor> g_colors_built, g_colors_sent, g_colors_shown;
+backdrop::Shown g_backdrop_built, g_backdrop_sent, g_backdrop_shown;
+bool g_wait_backdrops = false;
 float g_dark_built = 0, g_dark_sent = 0, g_dark_shown = 0;
 float g_darkness = 0;                           // the Dark Cave's, fading in and out
 uint32_t g_frame = 0;                           // tables built (the sheath's flicker, the sparks' seeds)
@@ -23,7 +32,6 @@ uint16_t ram_w(const uint8_t* ram, uint32_t a) { return (uint16_t)(ram[a & 0xFFF
 uint32_t ram_l(const uint8_t* ram, uint32_t a) { return (uint32_t)ram_w(ram, a) << 16 | ram_w(ram, a + 2); }
 
 constexpr uint32_t kStageIndex = 0xF1A9;        // 0-7 (stage 1-8)
-constexpr uint32_t kPlaying = 0xF1FC;           // set while a stage is played
 constexpr uint32_t kShips[2] = {0xF250, 0xF264};    // each player's Bioship object (0: none)
 constexpr int kPowerStar = 0x0FE;               // the Power Star's drawings ($00E40E)
 
@@ -74,7 +82,8 @@ const KindEntry kKinds[] = {
     {0x58F, EnemyShot, 0.9f}, {0x5AD, EnemyShot, 0.9f}, {0x5B1, EnemyShot, 0.9f},   // stage 6
     {0x5C1, EnemyShot, 0.9f},
     {0x5C2, EnemyShot, 0.9f}, {0x5D8, EnemyShot, 0.9f}, {0x5F7, EnemyShot, 0.9f},   // stage 7
-    {0x69A, EnemyShot, 0.9f}, {0x2E9, EnemyShot, 0.9f},     // stage 8
+    {0x69A, EnemyShot, 0.9f},     // stage 8
+    {0x2E9, EnemyShot, 0.9f},   // the ending's and credits' stars (kStars: in stage 8's last fight, no glow)
     {0x33D, EnemyShot, 0.9f},   // stage 2's plant boss's vines ($01A368, $01A44E): not a shot, but kept glowing green
     // Stage 5's undersea volcanoes' rocks ($0134CA): glowing magma, whatever their drawing's colour.
     {0x56D, EnemyShot, 1.0f, 1.2f, 1.0f, 0.3f, 0.05f},
@@ -104,6 +113,7 @@ struct DarkEntry {
 };
 const DarkEntry kDarkKinds[] = {{0x496, 100.0f, 0.6f}, {0x49A, 30.0f, 0.45f}, {0x4BA, 30.0f, 0.45f}};
 constexpr uint32_t kSparkRoutine = 0x00F194;    // a player's shot hitting: each weapon's own drawing
+constexpr int kStars = 0x2E9;                   // the stars of the last fight, the ending and the credits
 constexpr uint32_t kNeverShown = 0x011D0E;      // stage 5's fish generators, past the console's edge
 
 const KindEntry* entry_of(int first)
@@ -152,8 +162,8 @@ int set_size(const uint8_t* rom, size_t size, int first)
 
 // The light's colour from the drawing's pixels in its palette line: bright and coloured pixels
 // count most, then the colour is taken to full brightness. Dark drawings (a black ball) get a
-// colour by kind.
-void color_of(const Stats& s, const uint32_t* colors, int line, unsigned kind, float& r, float& g, float& b)
+// colour by kind, and false is returned.
+bool color_of(const Stats& s, const uint32_t* colors, int line, unsigned kind, float& r, float& g, float& b)
 {
     double sr = 0, sg = 0, sb = 0, sw = 0, brightest = 0;
     for (int i = 1; i < 16; i++) {
@@ -170,19 +180,83 @@ void color_of(const Stats& s, const uint32_t* colors, int line, unsigned kind, f
     if (sw <= 0 || brightest < 0.2) {
         if (kind == Creature) {
             r = 0.6f, g = 0.75f, b = 1.0f;
-            return;
+            return false;
         }
         if (kind == EnemyShot)
             r = 1.0f, g = 0.35f, b = 0.15f;
         else
             r = 1.0f, g = 0.85f, b = 0.6f;
-        return;
+        return false;
     }
     sr /= sw, sg /= sw, sb /= sw;
     const double top = std::max({sr, sg, sb, 1e-6});
     r = float(sr / top), g = float(sg / top), b = float(sb / top);
+    return true;
 }
 
+
+// How far the palette is faded, as shown: its brightest colour over full (the game's scenes all
+// have a white or near it). Fading, the lights dim with the picture, each in the colour it had.
+float palette_level(const uint32_t* colors, int from = 0)
+{
+    uint32_t most = 0;
+    for (int i = from; i < 64; i++)
+        most = std::max({most, colors[i] >> 16 & 255, colors[i] >> 8 & 255, colors[i] & 255});
+    return std::min(1.0f, most / 250.0f);
+}
+struct Color {
+    float r, g, b;
+};
+int g_ship_hidden[2];                   // tables in a row each Bioship has been blinked off
+// Stage 4's two colour cycles, 64 frames long, from the frame counter ($F1EE): the crystals'
+// (colours 58-59, and half a cycle on 61-62; $0020F0: 32 entries of 8 bytes at $00212E, 2 frames
+// each; it leaves 60 and 63 black) and the lava's (colour 61, and 28 frames on 62; $00209E: 16 entries at $0020C4, 4 frames each).
+struct Cycles {
+    float crystal[64][2][3], lava[64][3];           // 0-255
+};
+int g_crystal_run[2], g_lava_run[2];            // tables the game's palette has followed each for
+int channel(uint16_t c, int i) { return ((c >> (1 + 4 * i)) & 7) * 255 / 7; }
+const Cycles& cycles(const uint8_t* rom)
+{
+    static Cycles c;
+    static bool made = false;
+    if (made)
+        return c;
+    made = true;
+    auto w = [&](uint32_t a) { return (uint16_t)(rom[a] << 8 | rom[a + 1]); };
+    // The crystals': blended round the loop (the table's own steps flicker), then stretched back to
+    // its full range.
+    float kernel[64], sum = 0;
+    for (int d = 0; d < 64; d++) {
+        const float n = (float)std::min(d, 64 - d);
+        sum += kernel[d] = std::exp(-n * n / 50.0f);
+    }
+    for (int s = 0; s < 2; s++)
+        for (int i = 0; i < 3; i++) {
+            float lo = 1e9f, hi = -1e9f, was_lo = 1e9f, was_hi = -1e9f;
+            for (int f = 0; f < 64; f++) {
+                float v = 0;
+                for (int d = 0; d < 64; d++)
+                    v += kernel[d] / sum * channel(w(0x212E + ((f - d) & 63) / 2 * 8 + s * 2), i);
+                const float was = (float)channel(w(0x212E + f / 2 * 8 + s * 2), i);
+                c.crystal[f][s][i] = v;
+                lo = std::min(lo, v), hi = std::max(hi, v), was_lo = std::min(was_lo, was), was_hi = std::max(was_hi, was);
+            }
+            for (int f = 0; f < 64; f++)
+                c.crystal[f][s][i] = was_lo + (c.crystal[f][s][i] - lo) / std::max(hi - lo, 1e-3f) * (was_hi - was_lo);
+        }
+    // The lava's: every colour between, each entry reached in the middle of its four frames.
+    for (int f = 0; f < 64; f++) {
+        const float p = (f - 1.5f) / 4 + 16;
+        const int n = (int)p;
+        for (int i = 0; i < 3; i++)
+            c.lava[f][i] = channel(w(0x20C4 + (n & 15) * 2), i) * (1 - (p - n)) + channel(w(0x20C4 + ((n + 1) & 15) * 2), i) * (p - n);
+    }
+    return c;
+}
+
+int g_play_x = 0;                       // the camera's X when last in play (table_built)
+std::unordered_map<int, Color> g_full_colors;   // by drawing and palette line: the last unfaded
 
 float smoothstep(float a, float b, float x)
 {
@@ -329,12 +403,14 @@ void move_particles(int cam_x, int cam_y, int margin, int bottom)
 
 // An object's place as drawn: its drawing's centre, in picture pixels.
 bool place_of(const uint8_t* ram, const uint8_t* rom, size_t rom_size, uint16_t obj, const Stats*& stats,
-              float& x, float& y)
+              float& x, float& y, bool steady = false)
 {
-    const int16_t first = (int16_t)ram_w(ram, obj + 0x26);
-    if (first < 0)
+    int first = (int16_t)ram_w(ram, obj + 0x26);
+    if (steady)                                         // (blinked off or not, and its set's first drawing)
+        first &= 0x7FFF;
+    else if (first < 0)
         return false;
-    const Stats& s = stats_of(rom, rom_size, ram[obj + 0x28] + first);
+    const Stats& s = stats_of(rom, rom_size, (steady ? 0 : ram[obj + 0x28]) + first);
     if (!s.ok)
         return false;
     const uint8_t flags = ram[obj];
@@ -458,8 +534,23 @@ void set_dark_cave(bool on)
     clear();
 }
 bool enabled() { return g_lighting || g_dark_cave; }
+bool lighting() { return g_lighting; }
+int own_drawing(int first)
+{
+    switch (first) {
+    case 0x239: case 0x243: case 0x24D: return 1;
+    case 0x57E: case 0x57F: case 0x580: return 7;               // (stage 6's)
+    case 0x1B7: return 2;
+    case 0x1BC: return 3;
+    case 0x1C1: return 4;
+    case power_star::kStar: return 5;
+    case power_star::kFlash: return 6;
+    }
+    return 0;
+}
 
-void table_built(const uint8_t* ram, const uint8_t* rom, size_t rom_size, const uint32_t* colors, int margin)
+void table_built(const uint8_t* ram, const uint8_t* rom, size_t rom_size, const uint32_t* colors, int margin,
+                 int play_stage, int shown_stage, bool score_bar, const uint8_t* vram)
 {
     g_built.clear();
     g_dark_built = 0;
@@ -467,14 +558,23 @@ void table_built(const uint8_t* ram, const uint8_t* rom, size_t rom_size, const 
         return;
     g_frame++;
     const int stage = ram[kStageIndex];
-    const bool playing = ram_w(ram, kPlaying) != 0;
+    const int cam_x = (int16_t)ram_w(ram, 0xF22A), cam_y = (int16_t)ram_w(ram, 0xF22E);
+    // In the stage: played, or still shown as it fades out after its end or at Game Over. The
+    // "stage cleared" screen after that fade still has the score bar and the stage's maps, but
+    // its camera is back at the start. (The play flag is a byte, $FFF1FC: the one after it is a
+    // menu's cursor, set on the Player Select and "stage cleared" screens too.)
+    if (play_stage)
+        g_play_x = cam_x;
+    const bool playing = play_stage > 0 || (shown_stage == stage + 1 && std::abs(cam_x - g_play_x) < 64);
     // The Dark Cave: stage 4, fading in over a second and a half, out over less.
     const float target = g_dark_cave && playing && stage == 3 ? 1.0f : 0.0f;
+    if (!playing)
+        g_darkness = 0;                                 // (black between stages: nothing to fade)
     g_darkness = std::clamp(target, g_darkness - 1.0f / 45.0f, g_darkness + 1.0f / 90.0f);
     g_dark_built = g_darkness;
     const bool dark = g_darkness > 0;
+    const float level = palette_level(colors);
     const int bottom = (int16_t)ram_w(ram, 0xF116);     // (the play area's last line: the HUD below)
-    const int cam_x = (int16_t)ram_w(ram, 0xF22A), cam_y = (int16_t)ram_w(ram, 0xF22E);
     const uint16_t ships[2] = {ram_w(ram, kShips[0]), ram_w(ram, kShips[1])};
     int hit_bursts = 0;
     const BossEnd* boss = g_lighting && playing && stage < 8 && kBosses[stage].first >= 0 ? &kBosses[stage] : nullptr;
@@ -489,7 +589,15 @@ void table_built(const uint8_t* ram, const uint8_t* rom, size_t rom_size, const 
         if (!word)
             continue;
         count--;
-        const int16_t first = (int16_t)ram_w(ram, obj + 0x26);
+        int16_t first = (int16_t)ram_w(ram, obj + 0x26);
+        // A Bioship blinking (as a stage starts, and after a hit) has bit 15 of its drawing set 4
+        // frames in 8. It still lights the dark then: its light going on and off flickered all round.
+        const int ship = obj == ships[0] ? 0 : obj == ships[1] ? 1 : -1;
+        if (ship >= 0) {
+            g_ship_hidden[ship] = first < 0 ? g_ship_hidden[ship] + 1 : 0;
+            if (dark && first < 0 && g_ship_hidden[ship] <= 6)
+                first &= 0x7FFF;
+        }
         if (first < 0)
             continue;
         const uint32_t routine = ram_l(ram, obj + 0x0A) & 0xFFFFFF;
@@ -503,6 +611,8 @@ void table_built(const uint8_t* ram, const uint8_t* rom, size_t rom_size, const 
             kind = obj == ships[0] || obj == ships[1] || first == kPowerStar ? Ship : Enemy;
         if (boss)
             watch_boss(ram, rom, rom_size, *boss, obj, first, routine, kind, cam_x, cam_y);
+        if (first == kStars && playing && stage == 7)   // (they drift behind the last fight: no shots, no glow)
+            continue;
         if (!kind || (!g_lighting && !dark))
             continue;
         // Its tables seen (drawn or not): an explosion flashes as it starts, and throws sparks.
@@ -515,7 +625,7 @@ void table_built(const uint8_t* ram, const uint8_t* rom, size_t rom_size, const 
         }
         const Stats* sp = nullptr;
         float x, y;
-        if (!place_of(ram, rom, rom_size, obj, sp, x, y))
+        if (!place_of(ram, rom, rom_size, obj, sp, x, y, kind == Ship))     // (its light steady as its wings beat)
             continue;
         const Stats& s = *sp;
         // How big the explosion is (its set's largest drawing: $28D's fireball 46 pixels, $283's
@@ -537,7 +647,7 @@ void table_built(const uint8_t* ram, const uint8_t* rom, size_t rom_size, const 
                 burst(x + cam_x, y + cam_y, 2, 2.6f, 0.0f, 9.0f, key);
         }
         const int8_t blink = (int8_t)ram[obj + 0x2A];   // (not drawn this frame: blinking)
-        if (blink >= 0 && (int8_t)ram[obj + 0x2B] == blink)
+        if (blink >= 0 && (int8_t)ram[obj + 0x2B] == blink && kind != Ship)
             continue;
         const uint8_t flags = ram[obj];
         Light l;
@@ -578,8 +688,19 @@ void table_built(const uint8_t* ram, const uint8_t* rom, size_t rom_size, const 
         if (g_lighting) {
             if (e && e->r >= 0)
                 l.r = e->r, l.g = e->g, l.b = e->b;
-            else
-                color_of(s, colors, (flags >> 5) & 3, kind, l.r, l.g, l.b);
+            else {
+                const int line = (flags >> 5) & 3, key = (ram[obj + 0x28] + first) * 4 + line;
+                auto full = g_full_colors.find(key);
+                if (level < 0.95f && full != g_full_colors.end()) {
+                    l.r = full->second.r, l.g = full->second.g, l.b = full->second.b;
+                } else {
+                    const bool own = color_of(s, colors, line, kind, l.r, l.g, l.b);
+                    if (level >= 0.95f)
+                        g_full_colors[key] = Color{l.r, l.g, l.b};
+                    else if (!own)                  // (dark only for the fade: no colour to glow in yet)
+                        l.r = l.g = l.b = 0;
+                }
+            }
             l.r *= strength * flash, l.g *= strength * flash, l.b *= strength * flash;
         } else {
             l.r = l.g = l.b = 0;
@@ -630,8 +751,52 @@ void table_built(const uint8_t* ram, const uint8_t* rom, size_t rom_size, const 
             l.r = 1.3f * heat, l.g = 0.62f * heat, l.b = 0.34f * heat;
             l.time = (float)g_frame;
             l.kind = Sheath;
+            if (::ships::usable(rom, rom_size))
+                l.ship = (int16_t)::ships::which(drawing), l.tilt = (int16_t)ram_w(ram, ship + 0x4A);
+            l.ox = x - facing * sp->cx, l.oy = y - (ram[ship] & 0x10 ? -sp->cy : sp->cy);
             g_built.push_back(l);
         }
+    }
+    if (level < 1.0f)                                   // (a faded picture: its lights too)
+        for (Light& l : g_built)
+            l.r *= level, l.g *= level, l.b *= level;
+    // The sky's dithering blended out, and the aurora: stage 1 (its camera X the descent's place:
+    // starfield, black from about $26, the sky from $3C) and the ending (stage index 8, its camera
+    // Y falling from $F6 as it climbs to the mother ship). The aurora goes as the first clouds
+    // pass ($2F).
+    g_sky_built = Sky{};
+    const bool ending = stage == 8 && !playing && !score_bar;
+    if (g_lighting && ((playing && stage == 0) || ending)) {
+        Sky& k = g_sky_built;
+        k.on = true;
+        k.starfield = !ending && cam_x < 0x30;
+        k.cloud_a = !ending && cam_x >= 0x30;
+        const float height = (ending ? cam_y : cam_x) + ram_w(ram, ending ? 0xF230 : 0xF22C) / 65536.0f;
+        k.aurora = palette_level(colors, 48) * (1.0f - (ending ? smoothstep(0x10, 0x70, height) : smoothstep(0x30, 0x3F, height)));
+        k.shift = (ending ? -0.35f : 0.6f) * height;
+        k.time = (float)g_frame;
+    }
+    // The still backgrounds with their dithering blended out (stages 3, 6 and 7), looked up by the
+    // level: each map's 512 pixels held start a chunk behind its streamer's step ($FFF1B2/B4).
+    g_backdrop_built = backdrop::Shown{};
+    if (g_lighting && playing && backdrop::has(stage)) {
+        const uint32_t maps[2] = {uint32_t(ram_w(ram, 0xF1BC)) << 16 | ram_w(ram, 0xF1BE),
+                                  uint32_t(ram_w(ram, 0xF1C0)) << 16 | ram_w(ram, 0xF1C2)};
+        const uint32_t art = uint32_t(ram_w(ram, 0xF1C4)) << 16 | ram_w(ram, 0xF1C6);
+        g_backdrop_built.picture = backdrop::get(stage, rom, rom_size, maps, art, vram, g_wait_backdrops);
+        for (int i = 0; i < 2; i++)
+            g_backdrop_built.from[i] = (ram_w(ram, i ? 0xF1B4 : 0xF1B2) & 0x3FE0) - 32;
+    }
+    // Stage 2's far creatures, moving with the game's frames (so not while it is paused).
+    g_scenery_built = nullptr;
+    if (!playing || stage != 1)
+        g_scenery_ticks = 0, g_scenery_last = -1;
+    else {
+        if (g_scenery_last != ram_w(ram, 0xF1EE))
+            g_scenery_ticks++;
+        g_scenery_last = ram_w(ram, 0xF1EE);
+        if (g_lighting)
+            g_scenery_built = scenery::stage2(rom, rom_size, g_scenery_ticks, level, cam_x, cam_y, ram_w(ram, 0xF1B4) & 0x3FE0);
     }
     // Stage 4's crystal caves (level x $1C60-$203C, plane A's palette line 3): they glow in
     // their own colours (which cycle from green to red), the white points glinting.
@@ -647,6 +812,56 @@ void table_built(const uint8_t* ram, const uint8_t* rom, size_t rom_size, const 
         p.gain = 0.4f;
         p.time = (float)g_frame;
     }
+    // The lava lake's light, pulsing with its two colours, over level x $0765-$09C6.
+    if (stage == 3 && g_backdrop_built.picture && cam_x > 0x765 - 480 && cam_x < 0x9C6 + 130 && rom_size > 0x2230) {
+        const Cycles& c = cycles(rom);
+        const int f = ram_w(ram, 0xF1EE) + 1;
+        const auto lum = [&](int at) { const float* v = c.lava[at & 63]; return ((v[0] + v[1] + v[2]) / 3 - 121) / 134; };
+        g_backdrop_built.light = (0.8f + 0.45f * (0.72f * lum(f) + 0.28f * lum(f + 28))) * level;
+        g_backdrop_built.camera = cam_x;
+        g_backdrop_built.time = ram_w(ram, 0xF1EE);
+        // In the Dark Cave it lights the dark: a line of light along the lake (map rows 179-210).
+        Light l;
+        l.x0 = 1893.0f + 20 - cam_x, l.x1 = 2502.0f - 20 - cam_x;
+        l.y0 = l.y1 = 193.0f - (cam_y & 511);
+        l.radius = 115;
+        l.r = l.g = l.b = 0;
+        l.light = std::min(1.0f, 0.85f + 0.15f * g_backdrop_built.light) * level;
+        l.kind = Creature;
+        g_built.push_back(l);
+    }
+    // Its two colour cycles, moving evenly. (Only as the game shows them: not in a fade.)
+    g_colors_built.clear();
+    if (g_lighting && playing && stage == 3 && rom_size > 0x2230) {
+        const Cycles& c = cycles(rom);
+        const int now = ram_w(ram, 0xF1EE);
+        const auto word = [&](uint32_t at) { return (uint16_t)(rom[at] << 8 | rom[at + 1]); };
+        const auto crystal_at = [](int f, int s) { return 0x212Eu + (uint32_t)((f + s / 2 * 32 & 63) / 2 * 8 + s % 2 * 2); };
+        const auto lava_at = [](int f, int s) { return 0x20C4u + (uint32_t)((f + s * 28 & 63) / 4 * 2); };
+        // Which of them runs: the game's palette ($F120) has followed it for a while.
+        for (int o = 0; o < 2; o++) {
+            bool crystal = true, lava = true;
+            for (int s = 0; s < 4; s++)
+                crystal &= ram_w(ram, 0xF120 + 2 * (58 + s / 2 * 3 + s % 2)) == word(crystal_at(now + o, s));
+            for (int s = 0; s < 2; s++)
+                lava &= ram_w(ram, 0xF120 + 2 * (61 + s)) == word(lava_at(now + o, s));
+            g_crystal_run[o] = crystal ? g_crystal_run[o] + 1 : 0;
+            g_lava_run[o] = lava ? g_lava_run[o] + 1 : 0;
+        }
+        const int f = now + 1 & 63;                     // (the colours they are shown with)
+        auto add = [&](int index, uint32_t at, const float* to) {
+            const auto rgb = [](int r, int g, int b) { return 0xFF000000u | (uint32_t)(r << 16 | g << 8 | b); };
+            const uint16_t w = word(at);
+            g_colors_built.push_back({index, rgb(channel(w, 0), channel(w, 1), channel(w, 2)),
+                                      rgb((int)(to[0] + 0.5f), (int)(to[1] + 0.5f), (int)(to[2] + 0.5f))});
+        };
+        if (std::max(g_crystal_run[0], g_crystal_run[1]) >= 12)
+            for (int s = 0; s < 4; s++)
+                add(58 + s / 2 * 3 + s % 2, crystal_at(f, s), c.crystal[f + s / 2 * 32 & 63][s % 2]);
+        else if (std::max(g_lava_run[0], g_lava_run[1]) >= 12)
+            for (int s = 0; s < 2; s++)
+                add(61 + s, lava_at(f, s), c.lava[f + s * 28 & 63]);
+    }
 }
 
 void table_sent()
@@ -654,6 +869,10 @@ void table_sent()
     g_sent = g_built;
     g_dark_sent = g_dark_built;
     g_glow_sent = g_glow_built;
+    g_sky_sent = g_sky_built;
+    g_backdrop_sent = g_backdrop_built;
+    g_colors_sent = g_colors_built;
+    g_scenery_sent = g_scenery_built;
 }
 
 void frame_start()
@@ -661,11 +880,20 @@ void frame_start()
     g_shown = g_sent;
     g_dark_shown = g_dark_sent;
     g_glow_shown = g_glow_sent;
+    g_sky_shown = g_sky_sent;
+    g_backdrop_shown = g_backdrop_sent;
+    g_colors_shown = g_colors_sent;
+    g_scenery_shown = g_scenery_sent;
 }
 
 const std::vector<Light>& shown() { return g_shown; }
 float shown_darkness() { return g_dark_shown; }
 const PlaneGlow& shown_plane_glow() { return g_glow_shown; }
+const Sky& shown_sky() { return g_sky_shown; }
+const std::vector<SmoothColor>& shown_colors() { return g_colors_shown; }
+const scenery::Picture* shown_scenery() { return g_scenery_shown; }
+const backdrop::Shown& shown_backdrop() { return g_backdrop_shown; }
+void wait_for_backdrops(bool wait) { g_wait_backdrops = wait; }
 
 void clear()
 {
@@ -677,6 +905,14 @@ void clear()
     g_bosses.clear();
     g_finale = Finale{};
     g_glow_built = g_glow_sent = g_glow_shown = PlaneGlow{};
+    g_sky_built = g_sky_sent = g_sky_shown = Sky{};
+    g_scenery_built = g_scenery_sent = g_scenery_shown = nullptr;
+    g_scenery_ticks = 0, g_scenery_last = -1;
+    g_crystal_run[0] = g_crystal_run[1] = g_lava_run[0] = g_lava_run[1] = 0;
+    g_colors_built.clear(), g_colors_sent.clear(), g_colors_shown.clear();
+    g_backdrop_built = g_backdrop_sent = g_backdrop_shown = backdrop::Shown{};
+    g_full_colors.clear();
+    g_play_x = 0;
     g_darkness = g_dark_built = g_dark_sent = g_dark_shown = 0;
 }
 

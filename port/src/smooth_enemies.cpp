@@ -45,6 +45,15 @@
 //
 // Stage 7's winged worm ($0158FA head, $0159A6 segments and tail: see worm7) is morphed, its
 // wing's dithered greens first blended into see-through colour (soften, morph_soft).
+//
+// The small enemies that turn (stage 2's homing missile, stage 5's small jellyfish, stage 8's
+// two viruses): smooth_turners.inc. Those that flap (the green bats, the last boss's shell flyer's
+// tail): smooth_flappers.inc. The squids, the large jellyfish, the worms and the blue drip:
+// smooth_crawlers.inc. Stage 4's slime and pink columns: smooth_slime.inc.
+//
+// The giant bee ($2C3: 0-7 its barrel roll, from the word at +$28, $80 a frame; 8-10 its wings, by
+// the count at +$4A, 4 frames each) and stage 2's, which only flies ($2CB: 0-2, the word at +$28 down
+// $280 a frame of $300, which is $80 up) are morphed, both rounds without an end.
 
 #include "smooth_enemies.h"
 
@@ -267,7 +276,8 @@ const std::map<int, Motion>& motions()
     return all;
 }
 
-enum class Kind { RailGunner, Morph, SoftMorph, Tail, Worm, SerpentHead, SerpentBody, SerpentTail, Plain, Copied, CrabBone, CrabArm };
+enum class Kind { RailGunner, Morph, SoftMorph, Tail, Worm, SerpentHead, SerpentBody, SerpentTail, Plain, Copied, CrabBone, CrabArm,
+                  Missile, Jelly, FlyVirus, WalkVirus, Bat, Flyer, Squid, Bell, Curl, Splash, Recoil, Drop, Column };
 
 // An enemy object in the table built: its sprites, where its origin is, and its pose.
 struct Shown {
@@ -278,7 +288,12 @@ struct Shown {
     uint16_t attr = 0;                              // priority, palette, flips
     int drawing = 0;                                // the animation index of its first drawing
     float pose = 0;                                 // in drawings
-    int last = 0;                                   // (Morph: its last drawing)
+    int last = 0;                                   // (Morph: its last drawing; Jelly, FlyVirus: the heading; Curl, Splash:
+                                                    // the drawings from and to, 32 a step; Recoil: its frame;
+                                                    // Drop: see slime::packed; Column: frames since it joined)
+    float air = 0, up = 0;                          // (WalkVirus: see turners::hop; Squid: air, the degrees turned;
+                                                    // Column: air, the tips from where they join, up, this part)
+    uint16_t object = 0;                            // (its RAM address)
     bool under = false;                             // drawn beneath the others (the gunner's body)
 };
 std::vector<Shown> g_built, g_shown;
@@ -796,6 +811,10 @@ Picture draw(float p, const uint32_t* colors)
 
 #include "smooth_serpent.inc"
 #include "smooth_crab.inc"
+#include "smooth_turners.inc"
+#include "smooth_flappers.inc"
+#include "smooth_crawlers.inc"
+#include "smooth_slime.inc"
 
 // Each object in the game's list ($A5E2 on, linked at +4, $A5A6 of them).
 template <typename F> void each_object(const uint8_t* ram, F f)
@@ -958,6 +977,10 @@ Picture copied(const Vdp& vdp, const std::vector<int>& sprites, std::vector<int>
 }
 
 std::unordered_map<uint64_t, Picture> g_pictures;  // (see draw)
+struct LastPicture { uint64_t key; int drawing; uint32_t seen; };
+std::map<uint16_t, LastPicture> g_last_pictures;   // (each object's, by its RAM address)
+uint32_t g_draws = 0;
+size_t g_turn = 0;                                  // (whose new picture is made first)
 
 // BHB_SMOOTH_TIME=1 or --smooth-time (testing): the time spent here, building and drawing, printed every 300 frames
 // that drew something: the mean and the longest frame.
@@ -1004,6 +1027,15 @@ struct Timed {
 
 void set_timing(bool on) { g_timing.on = on; }
 
+bool drawing_pixels(const uint8_t* rom, size_t size, int index, int left, int up, int w, int h, uint8_t* out)
+{
+    const Indexed d = read_drawing(rom, size, index);
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++)
+            out[y * w + x] = d.at(x - left + d.ox, y - up + d.oy);
+    return !d.px.empty();
+}
+
 bool drawing_stats(const uint8_t* rom, size_t size, int index, int count[16], float& cx, float& cy, int& w, int& h,
                    float* left)
 {
@@ -1042,7 +1074,10 @@ void clear()
     g_shown.clear();
     g_heads.clear();
     crab::g_tracks.clear();
+    turners::clear();
+    slime::clear();
     g_pictures.clear();
+    g_last_pictures.clear();
 }
 
 void table_built(const uint8_t* ram, const uint8_t* rom, size_t rom_size, const std::vector<uint16_t>& owners,
@@ -1081,6 +1116,8 @@ void table_built(const uint8_t* ram, const uint8_t* rom, size_t rom_size, const 
         }
     });
     crab::forget_old();
+    turners::next_table();
+    slime::next_table();
     std::map<uint16_t, size_t> found;               // object -> g_built
     for (int n = first; n < count && (size_t)(n - first) < owners.size(); n++) {
         const uint16_t obj = owners[(size_t)(n - first)];
@@ -1093,6 +1130,7 @@ void table_built(const uint8_t* ram, const uint8_t* rom, size_t rom_size, const 
         int base = (int16_t)ram_w(ram, obj + 0x26);
         const int drawing = ram[(obj + 0x28) & 0xFFFF];
         const uint16_t word = ram_w(ram, obj);
+        int move_y = 0;                             // (shown this much lower than it is)
         Shown s;
         if (code == 0x0096EC && base == 0x31B && drawing <= 11 && !(word & 0x1800)) {
             // The barrel's drawing is ((aim + $AAA) * 12) >> 16: twelve round, from straight down.
@@ -1174,6 +1212,7 @@ void table_built(const uint8_t* ram, const uint8_t* rom, size_t rom_size, const 
             s.x = x, s.y = y;
             s.attr = (uint16_t)(((word & 0xE000) ^ (ram[0xF11C] ? 0x8000 : 0)) | (now.flips & 0x1800));
             s.first_sprite = n;
+            s.object = obj;
             s.sprites.push_back(n);
             if (base == crab::kLeg) {
                 s.kind = Kind::CrabBone;
@@ -1209,6 +1248,144 @@ void table_built(const uint8_t* ram, const uint8_t* rom, size_t rom_size, const 
             s.kind = code == worm7::kHeadCode ? Kind::SoftMorph : Kind::Morph;
             if (code == worm7::kBodyCode && drawing >= 4)
                 base = worm7::kTail;
+        } else if (base == turners::kMissile && drawing <= 11) {
+            const uint16_t heading = ram_w(ram, obj + 0x44);
+            if ((heading * 12u) >> 16 != (unsigned)drawing)
+                continue;
+            s.pose = turners::course(obj, heading);
+            s.kind = Kind::Missile;
+        } else if ((base == turners::kJelly && drawing <= 24) || (base == turners::kFly && drawing <= 14)) {
+            const int count = ram_w(ram, obj + 0x4A);
+            const bool jelly = base == turners::kJelly;
+            if (count >= (jelly ? turners::kPulse : 12))
+                continue;
+            s.last = ram_w(ram, obj + 0x44);
+            const turners::Direction dir = turners::direction(s.last);
+            if (dir.drawing + 5 * (jelly ? turners::pulse_drawing(count) : count / 4) != drawing ||
+                dir.fx != ((word & 0x0800) != 0) || dir.fy != ((word & 0x1000) != 0))
+                continue;
+            s.pose = jelly ? turners::pulse(count) : std::fmod(((float)count - 1.5f) / 4 + 3, 3.0f);
+            s.kind = jelly ? Kind::Jelly : Kind::FlyVirus;
+        } else if (base == turners::kWalk && drawing <= 5) {
+            turners::hop(obj, ram_w(ram, obj + 0x28), ram_w(ram, obj + 0x4A), s.pose, s.air, s.up);
+            s.kind = Kind::WalkVirus;
+        } else if ((base == 0x2C3 && drawing <= 10) || (base == 0x2CB && drawing <= 2)) {
+            const int count = ram_w(ram, obj + 0x4A);
+            const bool bee = base == 0x2C3, roll = bee && drawing <= 7;
+            if (bee && !roll && (count >= 12 || count / 4 != drawing - 8))
+                continue;
+            const float turn = roll ? 8.0f : 3.0f;  // (each drawing in the middle of the time it shows)
+            s.pose = bee && !roll ? ((float)count - 1.5f) / 4 : (float)ram_w(ram, obj + 0x28) / 256 - 0.25f;
+            s.pose = std::fmod(s.pose + turn, turn);
+            s.last = (int)turn;
+            s.kind = Kind::Morph;
+            if (!roll)
+                base = 0x2CB;
+        } else if (base == flappers::kBat && drawing <= 11) {
+            s.pose = flappers::flap(code, ram_w(ram, obj + 0x4A), drawing);
+            if (s.pose < 0)
+                continue;
+            s.last = drawing / 6;                   // (seen from the side, or the front)
+            s.kind = Kind::Bat;
+        } else if ((base == flappers::kFlyer || base == flappers::kCityFlyer) && drawing <= 4) {
+            const int count = ram_w(ram, obj + 0x4A);
+            if (count / 4 != drawing)
+                continue;
+            s.pose = std::fmod(((float)count - 1.5f) / 4 + 5, 5.0f);
+            s.kind = Kind::Flyer;
+        } else if (base == crawlers::kDiver && drawing <= 27) {
+            const int heading = ram_w(ram, obj + 0x44);
+            s.pose = crawlers::dive_stroke(ram_w(ram, obj + 0x4A), heading, drawing);
+            if (s.pose < 0)
+                continue;
+            const float degrees = (float)(heading - 0x8000) / 0x1000 * 22.5f;
+            const int tilt = std::clamp((int)std::lround(degrees / 22.5f), 0, 3);
+            s.air = std::round((degrees - (float)tilt * 22.5f) * 2) / 2;
+            base = crawlers::kTilts + (3 - tilt) * 4;
+            s.kind = Kind::Squid;
+        } else if (base == crawlers::kLevel && drawing <= 3) {
+            s.pose = crawlers::level_stroke(ram_w(ram, obj + 0x4A), drawing);
+            if (s.pose < 0)
+                continue;
+            s.last = 3;
+            s.kind = Kind::Morph;
+        } else if (base == crawlers::kBell && drawing == 0) {
+            s.pose = crawlers::bell_pulse(ram_w(ram, obj + 0x4A));
+            s.kind = Kind::Bell;
+        } else if (base == crawlers::kBell && drawing == 8 && code == 0x011AF6) {
+            const uint16_t bell = ram_w(ram, obj + 0x14);
+            move_y = crawlers::skirt_move(crawlers::bell_pulse(ram_w(ram, bell + 0x4A)));
+            base = crawlers::kSkirt;
+            s.kind = Kind::Plain;
+        } else if (base == crawlers::kWorm && drawing <= 29) {
+            const crawlers::Bend b = crawlers::bend(code == 0x00BFBE, ram_w(ram, obj + 0x4A), ram_w(ram, obj + 0x4C), drawing);
+            if (b.from < 0)
+                continue;
+            s.last = b.from * 32 + b.to;
+            s.pose = b.t;
+            s.kind = Kind::Curl;
+        } else if (base == crawlers::kDrip && drawing <= 7 && code == crawlers::kDripCode) {
+            const int frame = crawlers::drip_frame(ram_w(ram, obj + 0x4A));
+            if (frame < 0)
+                continue;
+            s.pose = crawlers::drip(frame);
+            if (std::fabs(s.pose - (float)drawing) > 1)
+                continue;
+            s.last = 7;
+            s.kind = Kind::Morph;
+        } else if (base == crawlers::kDrip && drawing >= 8 && drawing <= 14) {
+            const int frame = crawlers::drip_frame(ram_w(ram, (uint32_t)ram_w(ram, obj + 0x4C) + 0x4A));
+            if (frame < 1 || frame >= 0x56 || rom[0xBDC8 + frame] != drawing)
+                continue;
+            const int before = rom[0xBDC8 + frame - 1];
+            if (before != 0xFF && before != drawing) {
+                s.last = before * 32 + drawing;
+                s.kind = Kind::Splash;
+            } else {
+                base += drawing;
+                s.kind = Kind::Plain;
+            }
+        } else if (base == slime::kSac && drawing <= 7 && code == slime::kSacCode) {
+            const int count = ram_w(ram, obj + 0x4A), frame = count ? count - 1 : 128;
+            if (frame > 128 || (frame < 128 ? rom[0xC084 + frame / 4] : 0) != drawing)
+                continue;
+            const slime::Drip d = slime::drip(rom + 0xC084, frame);
+            s.pose = d.pose;
+            s.last = d.back >= 0 ? d.back : 8;
+            s.kind = d.back >= 0 ? Kind::Recoil : Kind::Morph;
+        } else if (base == slime::kDrop && drawing <= 10) {
+            // Let go by a sac: the sac shows its last drawing, $34 above.
+            bool let_go = false;
+            if (!slime::g_drops.count(obj))
+                each_object(ram, [&](uint16_t o, uint32_t c) {
+                    let_go |= c == slime::kSacCode && ram[(o + 0x28) & 0xFFFF] == 7 && ram_w(ram, o + 0x2C) == ram_w(ram, obj + 0x2C) &&
+                              std::abs((int16_t)(ram_w(ram, obj + 0x30) - ram_w(ram, o + 0x30)) - slime::kHang) <= 2;
+                });
+            const slime::Drop& d = slime::track(obj, ram_w(ram, obj + 0x28), (word & 0x0800) != 0, let_go);
+            s.last = slime::packed(d);
+            s.pose = slime::share(d);
+            s.kind = Kind::Drop;
+        } else if (base == slime::kColumn && (drawing <= 2 || drawing == 5 || drawing == 8)) {
+            const uint16_t tip = ram_w(ram, obj + 0x14);        // (the upper half's)
+            if (!ram_w(ram, tip) || ram_w(ram, tip + 0x26) != slime::kColumn)
+                continue;
+            const bool joined = ram[(tip + 0x23) & 0xFFFF] != 0;
+            const int tip_y = (int16_t)ram_w(ram, tip + 0x30), meet = (int16_t)ram_w(ram, tip + 0x36) + camera_y;
+            const int join = joined ? tip_y : meet + 8, y = (int16_t)ram_w(ram, obj + 0x30);
+            s.last = joined ? std::max(ram_w(ram, tip + 0x4A) - 8, 1) : 0;
+            s.air = joined ? 8.0f : (float)(join - tip_y);
+            base = slime::kColumn;
+            if (s.last < 3 && (drawing >= 5 || y == join)) {    // (a tip: until 2 frames after they join, touching)
+                const bool upper = obj == tip, touch = joined || tip_y >= meet;
+                if (joined)
+                    move_y = upper ? -8 : 8;
+                base += (upper ? 5 : 8) - (touch ? 1 : 0);
+            } else if (drawing >= 5) {
+                continue;
+            }
+            s.up = (float)(y + move_y - join);
+            s.pose = (float)(ram_w(ram, 0xF1EE) & 255);
+            s.kind = Kind::Column;
         } else if (base == 0x3A0 && drawing <= 4) {
             s.pose = (float)ram_w(ram, obj + 0x28) / 256;
             if ((int)s.pose != drawing)
@@ -1220,9 +1397,12 @@ void table_built(const uint8_t* ram, const uint8_t* rom, size_t rom_size, const 
         int x = (int16_t)ram_w(ram, obj + 0x2C), y = (int16_t)ram_w(ram, obj + 0x30);
         if (ram[obj & 0xFFFF] & 2)
             x -= (int16_t)ram_w(ram, 0xF22A), y -= (int16_t)ram_w(ram, 0xF22E);
-        s.x = x, s.y = y;
+        s.x = x, s.y = y + move_y;
         s.attr = (uint16_t)((word & 0xF800) ^ (ram[0xF11C] ? 0x8000 : 0));
+        if (s.kind == Kind::Jelly || s.kind == Kind::FlyVirus)
+            s.attr &= 0xE000;                       // (its picture is turned the way it heads)
         s.drawing = base;
+        s.object = obj;
         s.first_sprite = n;
         s.sprites.push_back(n);
         found[obj] = g_built.size();
@@ -1306,33 +1486,48 @@ void draw(Vdp& vdp)
     if (!g_on || g_shown.empty())
         return;
     vdp.hidden_sprites.assign(80, 0);
+    // The poses repeat (the worm's and serpent's phases take 128 values), so each picture is made
+    // once for its pose and colours and kept. A new pose costs up to a millisecond (the serpent's),
+    // and a part first seen, or a shoal of jellyfish, brings many: past 2 ms of them in a frame,
+    // the rest show their last picture this frame (or, with none, the game's own sprite), and are
+    // the first to get a new one in the next.
     const auto started = std::chrono::steady_clock::now();
-    for (const Shown& s : g_shown) {
-        uint32_t colors[16] = {};
+    if (g_pictures.size() >= 1024)                  // (a few MB at most: hit flashes add colours)
+        g_pictures.clear();
+    g_draws++;
+    auto kept = [](const Shown& s) { return s.kind != Kind::Plain && s.kind != Kind::Copied && s.kind != Kind::Column; };
+    std::vector<uint64_t> keys(g_shown.size(), 0);
+    auto palette = [&](const Shown& s, uint32_t* colors) {
         const int line = (s.attr >> 13) & 3;
         for (int i = 0; i < 16; i++)
             colors[i] = vdp.shown_color(line * 16 + i);
-        // The poses repeat (the worm's and serpent's phases take 128 values), so each picture is made
-        // once for its pose and colours and kept.
+    };
+    bool late = false;
+    const size_t first = g_turn % g_shown.size();
+    for (size_t j = 0; j < g_shown.size(); j++) {
+        const size_t at = (first + j) % g_shown.size();
+        const Shown& s = g_shown[at];
+        if (!kept(s))
+            continue;
+        uint32_t colors[16];
+        palette(s, colors);
         uint64_t key = 1469598103934665603ull;
         auto mix = [&](uint64_t v) { key = (key ^ v) * 1099511628211ull; };
         uint32_t pose_bits;
         std::memcpy(&pose_bits, &s.pose, 4);
         mix((uint64_t)s.kind), mix(s.drawing), mix((uint64_t)s.last), mix(pose_bits);
+        mix((uint64_t)std::lround(s.air * 9)), mix((uint64_t)std::lround(s.up * 64));
         for (uint32_t c : colors)
             mix(c);
-        Picture pic;
-        const bool kept = s.kind != Kind::Plain && s.kind != Kind::Copied;
-        if (kept) {
-            if (auto found = g_pictures.find(key); found != g_pictures.end()) {
-                pic = found->second;
-                goto made;
-            }
-            // A new pose costs up to a millisecond (the serpent's), and a part first seen brings
-            // many: past 2 ms of them in a frame, the rest show the game's own sprite this frame.
-            if (std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count() > 2.0)
-                continue;
+        keys[at] = key;
+        if (late || g_pictures.count(key))
+            continue;
+        if (std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count() > 2.0) {
+            late = true;
+            g_turn = at;
+            continue;
         }
+        Picture pic;
         switch (s.kind) {
         case Kind::RailGunner: pic = rail_gunner(s.drawing, s.pose, colors); break;
         case Kind::Morph: pic = morph(s.drawing, s.last, s.pose, colors); break;
@@ -1344,7 +1539,38 @@ void draw(Vdp& vdp)
         case Kind::SerpentTail: pic = serpent::picture(serpent::tail(s.pose, colors)); break;
         case Kind::CrabBone: pic = crab::bone(s.pose, colors); break;
         case Kind::CrabArm: pic = crab::arm(s.pose, colors); break;
-        case Kind::Copied: {
+        case Kind::Missile: pic = turners::missile(s.pose, colors); break;
+        case Kind::Jelly: pic = turners::jelly(s.last, s.pose, colors); break;
+        case Kind::FlyVirus: pic = turners::fly(s.last, s.pose, colors); break;
+        case Kind::WalkVirus: pic = turners::walk(s.pose, s.air, s.up, colors); break;
+        case Kind::Bat: pic = flappers::bat(s.last, s.pose, colors); break;
+        case Kind::Flyer: pic = flappers::flyer(s.drawing, s.pose, colors); break;
+        case Kind::Squid: pic = crawlers::squid(s.drawing, s.pose, s.air, colors); break;
+        case Kind::Bell: pic = crawlers::bell(s.pose, colors); break;
+        case Kind::Curl: pic = crawlers::worm(s.last >> 5, s.last & 31, s.pose, colors); break;
+        case Kind::Splash: pic = crawlers::splash(s.last >> 5, s.last & 31, colors); break;
+        case Kind::Recoil: pic = slime::recoil(s.last, colors); break;
+        case Kind::Drop: pic = slime::drop(s.last, s.pose, colors); break;
+        default: break;
+        }
+        g_pictures[key] = std::move(pic);
+    }
+    for (size_t at = 0; at < g_shown.size(); at++) {
+        const Shown& s = g_shown[at];
+        Picture pic;
+        if (kept(s)) {
+            auto found = g_pictures.find(keys[at]);
+            LastPicture& last = g_last_pictures[s.object];
+            if (found != g_pictures.end())
+                last = {keys[at], s.drawing, g_draws};
+            else if (last.drawing == s.drawing && last.seen + 1 == g_draws) {
+                last.seen = g_draws;
+                found = g_pictures.find(last.key);
+            }
+            if (found == g_pictures.end())
+                continue;
+            pic = found->second;
+        } else if (s.kind == Kind::Copied) {
             std::vector<int> hide;
             pic = copied(vdp, s.sprites, hide);
             Vdp::Overlay o;
@@ -1358,22 +1584,19 @@ void draw(Vdp& vdp)
             for (int n : hide)
                 vdp.hidden_sprites[(size_t)n] = 1;
             continue;
-        }
-        case Kind::Plain: {
+        } else if (s.kind == Kind::Column) {        // (never the same twice: quick, and not kept)
+            uint32_t colors[16];
+            palette(s, colors);
+            pic = slime::column(s.drawing, s.up, s.air, s.last, (int)s.pose, colors);
+        } else {
+            uint32_t colors[16];
+            palette(s, colors);
             const Indexed& d = g_drawings.native(s.drawing);
             pic.w = d.w, pic.h = d.h, pic.ox = d.ox, pic.oy = d.oy;
             pic.argb.resize(d.px.size());
             for (size_t i = 0; i < d.px.size(); i++)
                 pic.argb[i] = d.px[i] ? 0xFF000000u | colors[d.px[i]] : 0;
-            break;
         }
-        }
-        if (kept) {
-            if (g_pictures.size() >= 1024)      // (a few MB at most: hit flashes add colours)
-                g_pictures.clear();
-            g_pictures[key] = pic;
-        }
-    made:
         flip(pic, s.attr & 0x0800, s.attr & 0x1000);
         if (!pic.w)
             continue;
@@ -1390,6 +1613,8 @@ void draw(Vdp& vdp)
             if (n >= 0 && n < 80)
                 vdp.hidden_sprites[(size_t)n] = 1;
     }
+    if (g_last_pictures.size() > 256)               // (objects long gone)
+        std::erase_if(g_last_pictures, [](const auto& e) { return e.second.seen + 60 < g_draws; });
 }
 
 }  // namespace smooth_enemies

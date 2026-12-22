@@ -10,7 +10,7 @@ nav_order: 4
 
 The console's picture is drawn on the graphics card. As each line is reached, the port records what the video chip would read: its registers, scroll, colours and sprites, and the parts of video memory that changed. One shader then draws every pixel.
 
-The CPU can draw the same picture, and does if OpenGL 3.3 isn't available. The visual enhancements (Smooth Scrolling, Smooth Animations, Lighting Effects, Dark Cave and the upscalers) need the GPU renderer: with the CPU drawing, they are off and greyed out in the menu, and come back with the GPU renderer. `--gpu-vdp-check` draws every frame both ways and compares them. Over about 102,000 frames, covering every stage, the titles, the credits and the ending, none differed.
+The CPU can draw the same picture, and does if OpenGL 3.3 isn't available. The visual enhancements (Smooth Scrolling, Smooth Animations, Visual Effects, Dark Cave and the upscalers) need the GPU renderer: with the CPU drawing, they are off and greyed out in the menu, and come back with the GPU renderer. `--gpu-vdp-check` draws every frame both ways and compares them. Over about 102,000 frames, covering every stage, the titles, the credits and the ending, none differed.
 
 ## Smooth Scrolling
 
@@ -33,6 +33,10 @@ Some large enemies hold each drawing for several frames while they move every fr
 - **Stage 7's winged worm** is morphed the same way: its beating wing, each segment's swinging leg and the swaying tail. The wing's checkered dither is blended into real see-through green, and its highlights into smooth shading.
 - The **finned serpent's** fins sweep round their balls, its head turns, and its tail turns right round with its markings moving over the surface.
 - The **crab-walker** is different: the game moves each of its pieces only every few frames, so there is no pose in between to read. Its pieces are shown four frames late, gliding from step to step, with the legs kept joined at the knee and the swinging arm turning at the elbow. The crab itself is where the game has it; only the picture lags.
+
+- The **small enemies that turn** (homing missiles, small jellyfish and stage 8's viruses) are turned to their true heading, instead of the nearest of a few drawings.
+- The **bees**, **green bats**, **squids**, **worms** and the **shell flyers' tails** follow a line or a wing's bone traced through the drawings, which keeps shapes only a pixel or two wide whole.
+- **Stage 4's slime**, its drops and the **pink columns** are morphed by their outlines.
 
 The pictures are drawn at the game's own resolution, so they work with every display option.
 

@@ -1,0 +1,28 @@
+// Drawn by tools/helix_art.py: W white, Y yellow, d the yellow of the strand behind.
+// Power 1: 4 across, 5 rows, 8 phases.
+".Yd.", "WYdd", "W..W", "ddYW", ".dY.",
+".YYd", "WWYd", "WY.Y", "WdYW", ".dYY",
+"..Yd", "dWYd", "WW..", "WddY", "..dY",
+"d.YY", "dWWY", "YWY.", "WWdY", "Y.dY",
+"d..Y", "ddWY", ".WW.", "YWdd", "Y..d",
+"Yd.Y", "YdWW", ".YWY", "YWWd", "YY.d",
+"Yd..", "YddW", "..WW", "dYWd", "dY..",
+"YYd.", "WYdW", "Y.YW", "dYWW", "dYY.",
+// Power 2: 8 across, 10 rows, 8 phases.
+"..YYYd..", "YWWYdddd", "WWY..ddd", "WY....dY", "W......W", "W......W", "Yd....YW", "ddd..YWW", "ddddYWWY", "..dYYY..",
+"...YYYd.", "dYWWYddd", "dWWY..dd", "YWY....d", "WW......", "WW......", "WYd....Y", "Wddd..YW", "YddddYWW", "...dYYY.",
+"....YYYd", "ddYWWYdd", "ddWWY..d", "dYWY....", ".WW.....", ".WW.....", "YWYd....", "WWddd..Y", "WYddddYW", "....dYYY",
+"d....YYY", "dddYWWYd", "dddWWY..", ".dYWY...", "..WW....", "..WW....", ".YWYd...", "YWWddd..", "WWYddddY", "Y....dYY",
+"Yd....YY", "ddddYWWY", ".dddWWY.", "..dYWY..", "...WW...", "...WW...", "..YWYd..", ".YWWddd.", "YWWYdddd", "YY....dY",
+"YYd....Y", "YddddYWW", "..dddWWY", "...dYWY.", "....WW..", "....WW..", "...YWYd.", "..YWWddd", "dYWWYddd", "YYY....d",
+"YYYd....", "WYddddYW", "Y..dddWW", "....dYWY", ".....WW.", ".....WW.", "....YWYd", "d..YWWdd", "ddYWWYdd", "dYYY....",
+".YYYd...", "WWYddddY", "WY..dddW", "Y....dYW", "......WW", "......WW", "d....YWY", "dd..YWWd", "dddYWWYd", ".dYYY...",
+// Power 3: 16 across, 12 rows, 8 phases.
+"....YYYYYddd....", "..YWWWYYYddddd..", ".YWWWYYYYdddddd.", "WWWY........dddd", "WWY..........ddY", "WY............dW", "Wd............YW", "Ydd..........YWW", "dddd........YWWW", ".ddddddYYYYWWWY.", "..dddddYYYWWWY..", "....dddYYYYY....",
+"......YYYYYddd..", "....YWWWYYYddddd", "d..YWWWYYYYddddd", "ddWWWY........dd", "dYWWY..........d", "dWWY............", "YWWd............", "WWYdd..........Y", "WWdddd........YW", "Y..ddddddYYYYWWW", "....dddddYYYWWWY", "......dddYYYYY..",
+"........YYYYYddd", "dd....YWWWYYYddd", "ddd..YWWWYYYYddd", "ddddWWWY........", ".ddYWWY.........", "..dWWY..........", "..YWWd..........", ".YWWYdd.........", "YWWWdddd........", "WWY..ddddddYYYYW", "WY....dddddYYYWW", "........dddYYYYY",
+"dd........YYYYYd", "dddd....YWWWYYYd", "ddddd..YWWWYYYYd", "..ddddWWWY......", "...ddYWWY.......", "....dWWY........", "....YWWd........", "...YWWYdd.......", "..YWWWdddd......", "YWWWY..ddddddYYY", "WWWY....dddddYYY", "YY........dddYYY",
+"Yddd........YYYY", "Yddddd....YWWWYY", "Ydddddd..YWWWYYY", "....ddddWWWY....", ".....ddYWWY.....", "......dWWY......", "......YWWd......", ".....YWWYdd.....", "....YWWWdddd....", "YYYWWWY..ddddddY", "YYWWWY....dddddY", "YYYY........dddY",
+"YYYddd........YY", "YYYddddd....YWWW", "YYYdddddd..YWWWY", "......ddddWWWY..", ".......ddYWWY...", "........dWWY....", "........YWWd....", ".......YWWYdd...", "......YWWWdddd..", "dYYYYWWWY..ddddd", "dYYYWWWY....dddd", "dYYYYY........dd",
+"YYYYYddd........", "WWYYYddddd....YW", "WYYYYdddddd..YWW", "........ddddWWWY", ".........ddYWWY.", "..........dWWY..", "..........YWWd..", ".........YWWYdd.", "........YWWWdddd", "dddYYYYWWWY..ddd", "dddYYYWWWY....dd", "dddYYYYY........",
+"..YYYYYddd......", "YWWWYYYddddd....", "WWWYYYYdddddd..Y", "WY........ddddWW", "Y..........ddYWW", "............dWWY", "............YWWd", "d..........YWWYd", "dd........YWWWdd", "dddddYYYYWWWY..d", "dddddYYYWWWY....", "..dddYYYYY......",

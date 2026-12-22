@@ -1,7 +1,8 @@
 """Makes config/smooth_motion.bin, the motion data of Smooth Animations (port/src/smooth_enemies.cpp).
 
 For each pair of neighbouring drawings of a morphed enemy (the centipedes' head, body and tail, the
-spinning palm trees, the dragonflies' wings, stage 7's winged worm: its wing, legs and tail),
+spinning palm trees, the dragonflies' wings, stage 7's winged worm: its wing, legs and tail, the giant
+bee's barrel roll and wings, the squids' strokes, stage 4's blue drip and slime),
 how each part of one drawing moves to where it is in the next: a flow field, found by matching the
 two drawings (an affine map from their shapes' moments, then refined by optical flow on their
 coverage and colours, 4 texels a pixel), kept at each pixel's middle texel. The drawings are read
@@ -10,6 +11,7 @@ dumps taken while each enemy is on screen (bhb --dump-vdp N FILE), as the ROM ke
 packed. The file holds only the flows: no picture, palette or tile of the game.
 
     python tools/smooth_motion.py --vdp centipede=DUMP --vdp palm=DUMP --vdp dragonfly=DUMP --vdp worm7=DUMP
+                                  --vdp bee=DUMP --vdp squid=DUMP --vdp drip=DUMP --vdp slime=DUMP
                                   [--rom ROM] [--out config/smooth_motion.bin]
 
 With --keep, only the enemies given a dump are worked out, and the file's other records are kept.
@@ -24,7 +26,7 @@ import argparse, glob, os, struct, sys
 import numpy as np
 
 K = 4                       # texels a pixel, as the previews
-S, C = 128, 64              # the drawing canvas, origin in the middle
+S, C = 256, 128             # the drawing canvas, origin in the middle
 MARGIN = 16                 # pixels kept round the two drawings while matching
 
 # The enemies: (name, the dump its colours come from, its palette line, the pairs of drawings).
@@ -39,6 +41,11 @@ SETS = [
     ('stage 7 worm wing', 'worm7', 1, chain(0x613, 8)),
     ('stage 7 worm legs', 'worm7', 1, chain(0x61B, 4)),
     ('stage 7 worm tail', 'worm7', 1, chain(0x61F, 2)),
+    ('bee roll', 'bee', 1, chain(0x2C3, 8) + [(0x2CA, 0x2C3)]),   # (both go round)
+    ('bee wings', 'bee', 1, chain(0x2CB, 3) + [(0x2CD, 0x2CB)]),
+    ('squid', 'squid', 1, [p for g in range(0x2D6, 0x2E6, 4) for p in chain(g, 4) + [(g + 3, g)]]),  # (4 tilts)
+    ('blue drip', 'drip', 1, chain(0x47A, 8)),
+    ('slime', 'slime', 0, chain(0x3FE, 7) + [(0x405, 0x3FE)]),
 ]
 
 

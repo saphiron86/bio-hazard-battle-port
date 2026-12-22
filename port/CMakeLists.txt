@@ -3,7 +3,7 @@ project(bhb_port C CXX)
 
 # The release's version: in bhb.exe's properties and --help, and the name of its folder in
 # releases/ (tools/package_release.py).
-set(BHB_VERSION "0.4.0-beta")
+set(BHB_VERSION "0.5.0-beta")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -179,7 +179,7 @@ set(PORT_SOURCES
     src/surround.cpp
     src/psg.cpp
     src/color_vision.cpp
-    src/touch.cpp src/smooth_enemies.cpp src/lights.cpp
+    src/touch.cpp src/smooth_enemies.cpp src/lights.cpp src/power_star.cpp src/ships.cpp src/backdrop.cpp src/scenery.cpp
     src/frame_timing.cpp)
 if(ANDROID)
     # libmain.so, loaded by SDL's activity; Swappy (the Android Games SDK's frame pacing, a

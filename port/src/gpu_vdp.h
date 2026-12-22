@@ -60,6 +60,10 @@ public:
     std::vector<lights::Light> light_list;
     lights::PlaneGlow plane_glow;           // added to the light buffer when on
     float glow_gain = 1.0f;
+    lights::Sky sky;                        // the sky's dithering blended out, when on (and the aurora)
+    std::vector<lights::SmoothColor> smooth_colors;     // palette colours shown otherwise
+    const scenery::Picture* far_things = nullptr;       // stage 2's far creatures (scenery.h), when there are any
+    backdrop::Shown backdrop;               // a still background, its dithering blended out, when it has a picture
     float darkness = 0.0f, ambient = 1.0f;
     bool lights_ready() const { return light_program != 0; }
     // With `bake_lights` off, render() draws the light buffer but leaves the picture unlit: the
@@ -144,6 +148,42 @@ private:
     unsigned emis_program = 0, bloom_program = 0, emis_tex = 0, emis_fbo = 0, bloom_tex = 0, bloom_fbo = 0;
     int glow_width = 0;
     void draw_plane_glow(int pixels, int left);
+    // The sky (lights::Sky): drawn at game pixels (the sky's colours; the clouds' and dust's cover),
+    // blurred across, then down with the aurora added; the picture's shader takes it from there.
+    unsigned skymap_program = 0, skyblur_program = 0, sky_tex[4] = {}, sky_fbo[2] = {};
+    int sky_width = 0;
+    bool sky_drawn = false;
+    int last_width = 0, last_left = 0;          // (the last render's, for read's unlit picture)
+    void draw_sky(int pixels, int left);
+    // The still background's two maps (backdrop.h), kept while the picture is the same.
+    unsigned shade_tex[2] = {};
+    int shade_serial = 0;
+    bool shade_drawn = false;
+    void take_backdrop();
+    unsigned far_tex = 0;                       // far_things' picture; its rows not clear
+    uint32_t far_serial = 0;
+    int far_from[2] = {}, far_to[2] = {};
+    bool far_drawn = false;
+    void take_far();
+    // The sprites blended soft (Vdp::soft_sprites): drawn alone at game pixels, colour times cover,
+    // and blurred; the picture's shader lays them over what lies behind them.
+    unsigned softmap_program = 0, softblur_program = 0, soft_tex[2] = {}, soft_fbo[2] = {};
+    int soft_width = 0;
+    bool soft_captured[2] = {}, soft_priority[2] = {}, soft_drawn = false;    // (the clouds the second)
+    int soft_kind[2] = {};
+    void draw_soft(int pixels, int left);
+    // The Spin Laser's double helix (Vdp::soft_sprites 2-4): its pictures (helix_art.inc), and the
+    // frame's turn, -1 for the game's own drawing.
+    unsigned helix_tex = 0;
+    // The Power Star's and its flash's pictures (Vdp::own_pictures), coloured as they are captured.
+    unsigned own_tex = 0;
+    std::vector<uint8_t> own_px;
+    bool own_used[4] = {};
+    std::vector<uint8_t> ship_px[2];        // (and the Bioships', Vdp::own_ships, below them)
+    bool ship_used[2] = {};
+    int helix_phase = -1;
+    std::vector<uint32_t> game_colors;          // (each line's colours before smooth_colors, when any changed)
+    void put_smooth_colors();
     void upload();                              // the captured frame into the textures
     void draw(unsigned prog, int left, int sprite_shift, bool unit_scale = false);
 };

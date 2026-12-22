@@ -17,8 +17,8 @@ An unofficial PC (Windows and Linux) and Android port of the US and European Seg
 - **Twin-Stick:** aim the Power Star with a controller's right stick or the mouse while you fly, for one or two players.
 - **No Slowdown:** busy scenes run at full speed.
 - **Smooth Scrolling:** the backgrounds move in even steps, using fractions of a pixel.
-- **Smooth Animations:** large enemies such as the giant centipede get a new pose every frame.
-- **Lighting Effects:** shots, explosions and glowing creatures light up the scene around them, and Dark Cave makes stage 4's caves dark but for that light.
+- **Smooth Animations:** many of the enemies, from the giant centipede to the homing missiles, get a new pose every frame.
+- **Visual Effects:** shots, explosions and glowing creatures light up the scene around them, skies, clouds and mountains are blended smooth in place of their dither, an aurora hangs over stage 1, and Dark Cave makes stage 4's caves dark but for that light.
 - **Display options:** HQ2x-HQ4x and cleanEdge upscalers, scanlines, and a CRT shader with adjustable mask, glow and curvature.
 - **Sound options:** effects on channels of their own so they don't cut off the music, 5.1 and 7.1 surround, cleaner FM and square-wave chips, and volume sliders.
 - **Save states:** five slots, each with a picture.

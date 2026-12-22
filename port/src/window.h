@@ -32,6 +32,8 @@ struct WindowHost {
     std::function<bool(const std::vector<uint8_t>&, int64_t& time, int& stage)> state_info;
     // The stage being played now (1-8), 0 outside one: for screenshots' names.
     std::function<int()> stage;
+    // In a game: a stage, or between two of them, where the Bioships still fly and fire.
+    std::function<bool()> in_game;
     // The game is paused (Start in a stage: bit 7 of $FFF1FC), or in its attract demo: the window
     // doesn't hold the mouse.
     std::function<bool()> paused;
@@ -43,6 +45,9 @@ struct WindowHost {
     // Debug > View Credits: the credits, started by the game's own code on the title screen
     // after a reset (entered at once, unseen).
     std::function<void()> go_to_credits;
+    // Debug > Original Stage Select: the game's own hidden stage select screen, its code entered
+    // the same way.
+    std::function<void()> go_to_stage_select;
     // Debug > GPU Renderer: started or stopped with the window's OpenGL context current; returns
     // whether it draws now. frame_texture draws the last frame run on the GPU and returns its
     // texture (the frame's size), or 0 when the GPU renderer is off.
@@ -60,7 +65,7 @@ struct WindowHost {
     // texels per game pixel across the last frame run had (4 with it on, else 1).
     std::function<void(bool)> set_smooth_scroll;
     std::function<void(bool)> set_smooth_enemies;   // Enhancements > Graphics > Smooth Animations
-    std::function<void(bool)> set_glow;             // Enhancements > Graphics > Lighting Effects (lights.h)
+    std::function<void(bool)> set_glow;             // Enhancements > Graphics > Visual Effects (lights.h)
     std::function<void(bool)> set_dark_cave;        // Enhancements > Graphics > Dark Cave (lights.h)
     // The glow's composite: by the GPU renderer into its picture (`bake`: the CRT shader's way),
     // or by the display after upscaling, from glow_overlay (after frame_texture each frame).

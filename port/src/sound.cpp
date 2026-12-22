@@ -85,6 +85,53 @@ void Sound::silence_effect_chips()
     fx_quiet = 1 << 30;
 }
 
+// As the driver ends an effect (sub_0F9CBA): its track stopped, its channel unlocked and silenced,
+// the music's instrument written back, the music's track silent until its next note. Left to the
+// patched driver it would never happen: the next effect there starts on the effect chips, and
+// the music would go on with the last one's instrument.
+void Sound::end_console_effects()
+{
+    const bool every = *driver_ram(0x1D) & 1;       // (one that takes every channel stays there)
+    const uint8_t address[2] = {ym_address[0], ym_address[1]};
+    for (int c = 0; c < 10; c++) {
+        takes_all[c] = every && effect_playing(c);
+        if (every || !effect_playing(c))
+            continue;
+        uint8_t* music = driver_ram(0x42 + c * 0x5E);
+        *driver_ram(0x3EE + c * 0x5E) = 0;
+        for (uint32_t lock : {0x1Cu, 0x1Eu})
+            *driver_ram(lock + (c < 8 ? 1 : 0)) &= uint8_t(~(1 << (c & 7)));
+        *driver_ram(0x24 + c) = 0xFF;               // (the volume: not known, written afresh)
+        if (*music & 0x80)
+            *music &= ~0x20;
+        if (c >= 6) {
+            psg.write(uint8_t(0x9F | (c - 6) << 5));
+            continue;
+        }
+        const uint32_t port = c < 3 ? 0 : 2;
+        auto write = [&](int reg, uint8_t value) {
+            ym.write(port, uint8_t(reg + c % 3));
+            ym.write(port + 1, value);
+        };
+        for (int op = 0; op < 4; op++)
+            write(0x40 + op * 4, 0x7F), write(0x80 + op * 4, 0xFF);
+        ym.write(0, 0x28);
+        ym.write(1, uint8_t(c < 3 ? c : c + 1));
+        if (!(*music & 0x80) || !music[2])
+            continue;
+        const uint8_t* from = &bus.rom[0x0FA2FD + music[2] * 32];   // (its instrument)
+        write(0xB0, from[0]);
+        for (int op = 0; op < 4; op++)
+            write(0x30 + op * 4, from[1 + op]);
+        for (int op = 0; op < 3 - music[3]; op++)   // (the others' levels are the volume's)
+            write(0x40 + op * 4, from[5 + op]);
+        for (int i = 0; i < 16; i++)
+            write(0x50 + i * 4, from[9 + i]);
+    }
+    ym.write(2, address[1]);
+    ym.write(0, address[0]);
+}
+
 void Sound::hook_cpu()
 {
     cpu.read_byte = z80_read;
@@ -170,6 +217,10 @@ bool Sound::load_state(StateReader& r)
         r.get(fx_quiet);
         r.get(limit);
     }
+    // Saved without Extra Sound Channels (an effect on the effect chips leaves fx_quiet near 0), or
+    // before there were any. (The driver's RAM is loaded already.)
+    if (r.ok() && extra && fx_quiet >= 1 << 30)
+        end_console_effects();
     return r.ok();
 }
 

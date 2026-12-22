@@ -62,6 +62,9 @@ public:
     void hook_write(uint32_t address, uint8_t value);
     uint8_t hook_read(uint32_t address);
     void silence_effect_chips();
+    // Extra Sound Channels comes on (the setting, or a state saved without it) with effects playing
+    // on the console's chips: they end there, and the music has its channels back.
+    void end_console_effects();
 
     // Game > Volume > Music and Sound Effects (main.cpp sets them; 1 is the full volume, with the
     // output exactly as without them). Music and effects share the console's chips' channels,

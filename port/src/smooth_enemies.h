@@ -39,4 +39,8 @@ void clear();
 bool drawing_stats(const uint8_t* rom, size_t size, int index, int count[16], float& cx, float& cy, int& w, int& h,
                    float* left = nullptr);
 
+// The same drawing's colour indices, w x h from (left, up) left of and above the object's origin.
+// False if it has no pixels.
+bool drawing_pixels(const uint8_t* rom, size_t size, int index, int left, int up, int w, int h, uint8_t* out);
+
 }  // namespace smooth_enemies

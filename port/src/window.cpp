@@ -249,7 +249,7 @@ int run_window(WindowHost& host)
         if (host.set_smooth_enemies)
             host.set_smooth_enemies(settings.smooth_enemies && gpu_running);
     };
-    auto apply_glow = [&] {                         // (likewise: Lighting Effects and Dark Cave)
+    auto apply_glow = [&] {                         // (likewise: Visual Effects and Dark Cave)
         if (host.set_glow)
             host.set_glow(settings.lighting && gpu_running);
         if (host.set_dark_cave)
@@ -260,7 +260,8 @@ int run_window(WindowHost& host)
     auto shown_hqx = [&] { return gpu_running ? settings.hqx : 1; };
     apply_smooth_enemies();
     unsigned gpu_texture = 0;                       // the GPU renderer's last frame
-    bool layers_failed = false;                     // draw_layers couldn't (no hqx or cleanEdge program)
+    int layers_hqx = 1;                             // the upscaler the last frame's layers were drawn for (1: none)
+    int layers_failed = 0;                          // the one draw_layers couldn't do (no hqx or cleanEdge program)
     menu_hint(kMenuHint, 5.0);
     if (settings.check_for_updates)
         update_check_start();
@@ -588,6 +589,15 @@ int run_window(WindowHost& host)
                 std::printf("Credits\n");
             }
             break;
+        case MenuAction::OriginalStageSelect:
+            if (host.go_to_stage_select) {
+                forget_input();
+                host.go_to_stage_select();
+                if (audio)
+                    SDL_ClearAudioStream(audio);
+                std::printf("Stage select\n");
+            }
+            break;
         case MenuAction::ToggleFullscreen:
             // (The new state is decided first: the switch may or may not have happened when
             // SDL_SetWindowFullscreen returns, so the window can't be asked afterwards.)
@@ -652,6 +662,7 @@ int run_window(WindowHost& host)
     constexpr float kMouseReach = 60.0f;
     bool mouse_aims = false, mouse_held = false;
     bool mouse_let_go = false;                      // (Escape)
+    int in_game_for = 0;                            // frames (the attract demo's last two look like a game)
     bool buttons_up_first = false;                  // (the click taking the mouse back: not a shot)
     float mouse_aim[2] = {0, 0};
     // The window's first picture, which holds everything up, is a black one, before the game
@@ -927,11 +938,14 @@ int run_window(WindowHost& host)
         const bool twin = settings.twin_stick;
         if (menu_open())
             mouse_let_go = false;                   // (closing the menu takes it back)
+        // (In a game, between its stages too: the ships still fire there.)
+        const bool in_game = host.in_game && host.in_game();
+        in_game_for = in_game ? std::min(in_game_for + frames, 10) : 0;
         // (Not on Android: its mouse is the touch screen's, which the touch controls have.)
 #ifdef __ANDROID__
         const bool hold_mouse = false;
 #else
-        const bool hold_mouse = twin && !menu_open() && !mouse_let_go && host.stage && host.stage() > 0
+        const bool hold_mouse = twin && !menu_open() && !mouse_let_go && (mouse_held ? in_game : in_game_for > 3)
                                 && !(host.paused && host.paused()) && (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS);
 #endif
         if (hold_mouse != mouse_held) {
@@ -941,7 +955,7 @@ int run_window(WindowHost& host)
         if (host.set_twin_stick)
             host.set_twin_stick(twin);
         touch_set_twin_stick(twin);
-        touch_set_in_stage(host.stage && host.stage() > 0);
+        touch_set_in_stage(in_game);
         if (twin && host.set_aim && frames > 0) {
             const float threshold = 32767.0f * std::clamp(settings.stick_deadzone, 10, 90) / 100.0f;
             for (SDL_Gamepad* gamepad : pads.pad) {
@@ -974,10 +988,10 @@ int run_window(WindowHost& host)
                 // Twin-Stick: only its own bindings, each device's player's (Controls > Twin-Stick
                 // Player 1 and 2). With the keyboard, the mouse's left button fires (A) and its
                 // right, held, charges the Plasma Wall (B).
-                // Outside a stage (the title, its menus, Player Select) the console's bindings work
+                // Outside a game (the title, its menus, Player Select) the console's bindings work
                 // too: the keyboard's player 1 keys (the arrows, Z, X, C, Enter), each
                 // controller's own player's buttons.
-                const bool in_menus = !(host.stage && host.stage() > 0);
+                const bool in_menus = !(host.in_game && host.in_game());
                 uint8_t held[3] = {};
                 const int keyboard_player = player_of(kKeyboard);
                 if (keys)
@@ -1048,16 +1062,17 @@ int run_window(WindowHost& host)
                 }
             }
             if (!menu_open())                       // the touch controls: player 1's
-                pad[0] |= touch_buttons(host.stage && host.stage() > 0);
+                pad[0] |= touch_buttons(host.in_game && host.in_game());
             for (int p = 0; p < 2; p++)
                 pad[p] = opposites[p](pad[p]);
 
             sound.clear();
             // Smooth Scrolling with an upscaler: the frame in layers at whole pixels (they work
             // on whole pixels), each upscaled and moved by its fraction (Display::draw_layers).
+            layers_hqx = settings.smooth_scroll && gpu_running && !settings.crt.enabled && shown_hqx() != layers_failed
+                                 && ((shown_hqx() >= 2 && shown_hqx() <= 4) || shown_hqx() == kCleanEdge) ? shown_hqx() : 1;
             if (host.set_layered)
-                host.set_layered(settings.smooth_scroll && gpu_running && !settings.crt.enabled && !layers_failed
-                                 && ((shown_hqx() >= 2 && shown_hqx() <= 4) || shown_hqx() == kCleanEdge));
+                host.set_layered(layers_hqx > 1);
             frame_timing::frame_done();             // (--frame-time: the last frame's parts)
             {
                 frame_timing::Scope timed(frame_timing::Emulate);
@@ -1133,8 +1148,9 @@ int run_window(WindowHost& host)
             shown_width = logical_width;
             LayeredFrame layered;
             if (host.layered_frame && host.layered_frame(layered)) {
-                if (!display.draw_layers(layered, settings.scanlines, shown_hqx()))
-                    layers_failed = true;           // (flat from the next frame)
+                // (With the upscaler they were made for: the menu may just have turned it off.)
+                if (gpu_running && layers_hqx > 1 && !display.draw_layers(layered, settings.scanlines, layers_hqx))
+                    layers_failed = layers_hqx;     // (flat from the next frame)
             } else {
                 display.draw(pixels.data(), width, kHeight, logical_width, settings.crt, settings.scanlines, shown_hqx());
             }

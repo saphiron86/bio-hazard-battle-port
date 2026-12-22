@@ -40,6 +40,8 @@ extern "C" {
 #endif
 #include "gpu_vdp.h"
 #include "lights.h"
+#include "power_star.h"
+#include "ships.h"
 #include "smooth_enemies.h"
 #include "smooth_scroll.h"
 #include "stages.h"
@@ -334,6 +336,15 @@ int stage_of(const uint8_t* ram)
     // or the demo, cleared by the title loop at $000398) is checked as well.
     const bool in_stage = (ram[0xF1F6] || ram[0xF1F7]) && ram[0xF1FC];
     return in_stage ? std::min(ram[0xF1A9] + 1, 8) : 0;
+}
+
+// In a game: a stage played, or between two (cleared, its name, the next one fading in), where the
+// Bioships still fly and fire. The score bar is up then, and in no menu; the attract sequence is out,
+// and Game Over and Continue have no lives left. (The credits are stage 9.)
+bool in_game(const uint8_t* ram, bool score_bar)
+{
+    return stage_of(ram) > 0
+        || (score_bar && !in_attract(ram) && (ram[0xF248] || ram[0xF25C]) && ram[0xF1A9] < 8);
 }
 
 // The stage the strips draw (run_frame). As a stage is cleared, and at Game Over, the game's
@@ -811,7 +822,7 @@ uint64_t rom_hash();
 bool g_patches_wait = false;
 
 Cheats g_cli_cheats;                                // --cheat: kept on in the window too
-bool g_cli_glow = false;                            // --glow: Lighting Effects on in the window too
+bool g_cli_glow = false;                            // --glow: Visual Effects on in the window too
 bool g_cli_dark_cave = false;                       // --dark-cave: Dark Cave on in the window too
 
 // Which patch sets the settings ask for, in the attract sequence or out of it.
@@ -851,6 +862,8 @@ void set_patches(int want)
     if ((want ^ g_patched) & 32) {
         g_sound.silence_effect_chips();            // (an effect playing there stops)
         g_sound.extra = want & 32;
+        if (g_sound.extra)
+            g_sound.end_console_effects();
     }
     g_patched = want;
     g_wide_play = want & 2;
@@ -982,7 +995,8 @@ std::vector<uint8_t> strip_sprites(bool all, std::vector<uint16_t>* owners = nul
         const int8_t blink = (int8_t)g_bus.ram[obj + 0x2A];
         if (blink >= 0 && (int8_t)g_bus.ram[obj + 0x2B] == blink)
             continue;                               // its blink counter ran out this frame
-        if (g_bus.ram[obj + 1] & 0x20)
+        const bool tile_row = (g_bus.ram[obj + 1] & 0x20) != 0;
+        if (tile_row && !all)
             continue;                               // (a row of tiles: never culled across)
         const int index = g_bus.ram[obj + 0x28] + (int16_t)ram_w(obj + 0x26);
         if ((int16_t)ram_w(obj + 0x26) < 0)
@@ -1015,6 +1029,22 @@ std::vector<uint8_t> strip_sprites(bool all, std::vector<uint16_t>* owners = nul
         uint16_t attr = uint16_t((word & 0xF800) ^ (g_bus.ram[0xF11C] ? 0x8000 : 0));
         attr = uint16_t(attr | uint16_t(base + ram_w(0xF112)));
         uint32_t p = map - 4;
+        if (tile_row) {                             // (the Spin Laser, $010576: +$52 cells, 4 a sprite)
+            int cells = ram_w(obj + 0x52);
+            if (!cells)
+                continue;
+            const uint8_t size = rom_b(p - 4);
+            const int dy = (int8_t)rom_b(p - 1);
+            const int sy = 0x80 + y + ((attr & 0x1000) ? -dy : dy) - kHalfH[size & 15];
+            for (int sx = 0x80 + x; cells > 0 && out.size() < 80 * 8; cells -= 4, sx += 32) {
+                const uint8_t e[8] = {uint8_t(sy >> 8), uint8_t(sy), uint8_t(size - (cells < 4 ? (4 - cells) << 2 : 0)), 0,
+                                      uint8_t(attr >> 8), uint8_t(attr), uint8_t(sx >> 8), uint8_t(sx)};
+                out.insert(out.end(), e, e + 8);
+                if (owners)
+                    owners->push_back(obj);
+            }
+            continue;
+        }
         for (int piece = 0; piece < 64; piece++) {
             int dy = (int8_t)rom_b(p - 1), dx = (int8_t)rom_b(p - 2);
             const uint8_t size = rom_b(p - 4);
@@ -1046,6 +1076,7 @@ std::vector<uint8_t> g_strip_sprites;
 constexpr uint32_t kSpriteBuffer = 0xFF394E;
 
 std::vector<uint8_t> g_strips_built, g_all_built;   // at the builder's last run
+uint16_t g_last_count = 0;                          // $F110 on the last line
 uint64_t g_last_table = 0;                          // $F110 and the buffer, on the last line
 
 // ---------------------------------------------------------------------------
@@ -1228,6 +1259,13 @@ void entrance_offsets()
     }
 }
 
+// Whether an object moves with the level. The Bioships never do: in the ending they are placed in
+// it, but keep pace with the camera ($01A94C, $01A99E), so its fraction would swing them about.
+uint8_t in_level(uint16_t obj)
+{
+    return (g_bus.ram[obj] & 2) != 0 && ships::which((int16_t)ram_w(obj + 0x26)) < 0;
+}
+
 // Smooth Scrolling: which of the builder's new table's sprites (and of the strip sprites, from
 // `extra_owners`) belong to objects placed in the level. The table is matched against the
 // builder's work again (strip_sprites); if it doesn't match, none are (a pixel off for a frame).
@@ -1238,7 +1276,7 @@ void sprite_levels(const std::vector<uint16_t>& extra_owners)
     g_sprite_level_built.assign(80, 0);
     g_extra_level_built.assign(extra_owners.size() + 1, 0);
     for (size_t i = 0; i < extra_owners.size(); i++)
-        g_extra_level_built[i] = g_bus.ram[extra_owners[i]] & 2 ? 1 : 0;
+        g_extra_level_built[i] = in_level(extra_owners[i]);
     std::vector<uint16_t> owners;
     const std::vector<uint8_t> mine = strip_sprites(true, &owners);
     const int header = g_bus.ram[0xF11D] ? 2 : 0, count = std::min<int>(ram_w(0xF110), 80);
@@ -1253,13 +1291,13 @@ void sprite_levels(const std::vector<uint16_t>& extra_owners)
             g_sprite_level_built.assign(80, 0);
             return;
         }
-        g_sprite_level_built[n] = g_bus.ram[owners[i]] & 2 ? 1 : 0;
+        g_sprite_level_built[n] = in_level(owners[i]);
     }
 }
 
-// Smooth Animations: the builder's new table, with the object of each entry (from the
+// The object of each entry of the builder's new table, from entry `header` on (from the
 // builder's work again; none if it doesn't match the table, as sprite_levels).
-void smooth_enemies_table()
+std::vector<uint16_t> table_owners()
 {
     std::vector<uint16_t> owners;
     const std::vector<uint8_t> mine = strip_sprites(true, &owners);
@@ -1276,6 +1314,118 @@ void smooth_enemies_table()
             break;
         }
     }
+    return owners;
+}
+
+// Visual Effects: the sprites of the new table (and of the strips') that are drawn its own way
+// (lights::own_drawing), as they are built, sent and shown.
+std::vector<uint8_t> g_soft_built, g_soft, g_soft_extra_built, g_soft_extra;
+
+// The Power Star's smooth roll (power_star.h): the objects shown, by player, stars then flashes,
+// and the frame each is at. (Taken each time the builder runs: a pose changes when the table,
+// which only has the drawing, doesn't.)
+uint16_t g_star_objects[4] = {};
+int g_star_poses_built[4] = {}, g_star_poses[4] = {};
+// The Bioships' smooth poses (ships.h), by player: the object, and how it is posed.
+uint16_t g_ship_objects[2] = {};
+Vdp::OwnShip g_ships_built[2], g_ships[2];
+void star_poses()
+{
+    for (int i = 0; i < 2; i++)
+        if (g_ship_objects[i])
+            g_ships_built[i].tilt = ram_w(g_ship_objects[i] + 0x4A), g_ships_built[i].clock = g_bus.ram[0xF1F3];
+    for (int i = 0; i < 4; i++) {
+        const uint16_t obj = g_star_objects[i];
+        if (!obj)
+            continue;
+        const int drawing = g_bus.ram[obj + 0x28];
+        g_star_poses_built[i] = i < 2 ? (drawing & 3) * 8 + (g_bus.ram[0xF1F3] & 7)     // (the roll's counter)
+                                      : drawing * 4 + (g_bus.ram[obj + 0x29] >> 6);
+    }
+}
+
+void soft_sprites_table(const std::vector<uint16_t>& extra_owners)
+{
+    g_soft_built.clear();
+    g_soft_extra_built.clear();
+    std::fill(g_star_objects, g_star_objects + 4, (uint16_t)0);
+    std::fill(g_ship_objects, g_ship_objects + 2, (uint16_t)0);
+    if (!lights::lighting())
+        return;
+    static const bool ships_good = ships::usable(g_bus.rom.data(), g_bus.rom.size());
+    auto soft = [](uint16_t obj) -> uint8_t {
+        const int first = (int16_t)ram_w(obj + 0x26), own = lights::own_drawing(first);
+        const int ship = ships_good ? ships::which(first) : -1;
+        if (ship >= 0) {                            // (drawn by its tilt, $00DCD0: not a still of it)
+            const int tilt = ram_w(obj + 0x4A), clock = g_bus.ram[0xF1F3], shown = g_bus.ram[obj + 0x28];
+            if (tilt < 0x10 || tilt > 0x4F0
+                || (shown != ships::drawing(ship, tilt, clock) && shown != ships::drawing(ship, tilt, clock - 1 & 0xFF)))
+                return 0;
+            int slot = 0;
+            if (g_ship_objects[slot] && g_ship_objects[slot] != obj && g_ship_objects[++slot] && g_ship_objects[slot] != obj)
+                return 0;
+            g_ship_objects[slot] = obj;
+            g_ships_built[slot].ship = ship;
+            return uint8_t(0x40 | slot);
+        }
+        if (own < 5 || own == 7)
+            return (uint8_t)own;
+        const int drawing = g_bus.ram[obj + 0x28];
+        if (drawing > (own == 5 ? 3 : 2))
+            return 0;
+        int slot = (own - 5) * 2;                   // (the first of its kind, or the other player's)
+        if (g_star_objects[slot] && g_star_objects[slot] != obj && g_star_objects[++slot] && g_star_objects[slot] != obj)
+            return 0;
+        g_star_objects[slot] = obj;
+        return uint8_t(0x80 | power_star::lead(first + drawing) << 4 | slot);
+    };
+    bool any = false;                               // (seldom: the rest only when one is there)
+    uint16_t obj = 0xA5E2;
+    for (int left = ram_w(0xA5A6), guard = 0; left > 0 && guard < 1024 && !any; guard++) {
+        obj = ram_w(obj + 4);
+        if (!ram_w(obj))
+            continue;
+        left--;
+        any = soft(obj) != 0;
+    }
+    if (!any)
+        return;
+    const std::vector<uint16_t> owners = table_owners();
+    const int header = g_bus.ram[0xF11D] ? 2 : 0;
+    g_soft_built.assign(80, 0);
+    for (size_t i = 0; i < owners.size() && i + header < 80; i++)
+        g_soft_built[i + header] = soft(owners[i]);
+    g_soft_extra_built.resize(extra_owners.size());
+    for (size_t i = 0; i < extra_owners.size(); i++)
+        g_soft_extra_built[i] = soft(extra_owners[i]);
+    // A ship's picture goes with its first sprite (in the table, or else in the strips).
+    for (int slot = 0; slot < 2; slot++) {
+        const uint16_t ship = g_ship_objects[slot];
+        auto first = [&](std::vector<uint8_t>& list, auto entry) {
+            for (size_t i = 0; ship && i < list.size(); i++) {
+                if (list[i] != (0x40 | slot))
+                    continue;
+                list[i] |= 8;
+                int x = (int16_t)ram_w(ship + 0x2C), y = (int16_t)ram_w(ship + 0x30);
+                if (g_bus.ram[ship] & 2)
+                    x -= (int16_t)ram_w(0xF22A), y -= (int16_t)ram_w(0xF22E);
+                g_ships_built[slot].dx = x - ships::kLeft - (((entry(i, 6) << 8 | entry(i, 7)) & 0x1FF) - 128);
+                g_ships_built[slot].dy = y - ships::kUp - (((entry(i, 0) << 8 | entry(i, 1)) & 0x3FF) - 128);
+                return true;
+            }
+            return false;
+        };
+        if (!first(g_soft_built, [](size_t i, int b) { return g_bus.ram[(kSpriteBuffer + i * 8 + b) & 0xFFFF]; }))
+            first(g_soft_extra_built, [](size_t i, int b) { return g_strips_built[i * 8 + b]; });
+    }
+    star_poses();
+}
+
+// Smooth Animations: the builder's new table, with the object of each entry.
+void smooth_enemies_table()
+{
+    const std::vector<uint16_t> owners = table_owners();
+    const int header = g_bus.ram[0xF11D] ? 2 : 0, count = std::min<int>(ram_w(0xF110), 80);
     frame_timing::Scope timed(frame_timing::Smooth);
     smooth_enemies::table_built(g_bus.ram, g_bus.rom.data(), g_bus.rom.size(), owners, header, count);
 }
@@ -1308,14 +1458,19 @@ void check_sprite_builder()
             g_all_built = strip_sprites(true);
         if (smooth_enemies::enabled())
             smooth_enemies_table();
+        soft_sprites_table(extra_owners);
         if (lights::enabled()) {                    // (lights.h: from the objects as the builder saw them)
             frame_timing::Scope timed(frame_timing::Lights);
             uint32_t colors[64];
             for (int i = 0; i < 64; i++)
                 colors[i] = g_vdp.shown_color(i);
-            lights::table_built(g_bus.ram, g_bus.rom.data(), g_bus.rom.size(), colors, g_widescreen ? kWideMargin : 0);
+            lights::table_built(g_bus.ram, g_bus.rom.data(), g_bus.rom.size(), colors, g_widescreen ? kWideMargin : 0,
+                                stage_of(g_bus.ram), g_shown_stage, g_vdp.reg[18] != 0, g_vdp.vram);
         }
+    } else if (count && !g_last_count) {
+        star_poses();                               // (the same table again)
     }
+    g_last_count = count;
     g_last_table = table;
 }
 
@@ -1324,6 +1479,10 @@ void sprite_table_sent()
     smooth_enemies::table_sent();
     lights::table_sent();
     g_strip_sprites = g_strips_built;
+    g_soft = g_soft_built;
+    std::copy(g_star_poses_built, g_star_poses_built + 4, g_star_poses);
+    std::copy(g_ships_built, g_ships_built + 2, g_ships);
+    g_soft_extra = g_soft_extra_built;
     g_sprite_dx = g_sprite_dx_built;
     g_sprite_level = g_sprite_level_built;
     g_extra_level = g_extra_level_built;
@@ -1419,7 +1578,7 @@ StripB stage1_plane(int base, int hs)
 {
     StripB s;
     if ((g_vdp.reg[16] & 3) != 1 || ((g_vdp.reg[16] >> 4) & 3) != 1 || (g_vdp.reg[11] & 3) != 0
-        || (hs & 511) != 0 || g_vdp.reg[18] == 0 || stage_of(g_bus.ram) != 1)
+        || (hs & 511) != 0 || g_vdp.reg[18] == 0 || g_shown_stage != 1)
         return s;   // (register 18: see the level start rule below)
     bool cols[64] = {}, rows[64] = {};
     for (int row = 0; row < 64; row++)
@@ -1449,7 +1608,7 @@ StripB stage1_plane(int base, int hs)
 bool plane_a_is_320_wide(int hs_a)
 {
     const bool ending = g_bus.ram[0xF1A9] == 8 && g_vdp.reg[18] == 0;
-    if ((g_vdp.reg[16] & 3) != 1 || (hs_a & 511) != 0 || (stage_of(g_bus.ram) != 1 && !ending))
+    if ((g_vdp.reg[16] & 3) != 1 || (hs_a & 511) != 0 || (g_shown_stage != 1 && !ending))
         return false;
     const int base = (g_vdp.reg[2] & 0x38) << 10, rows = ((g_vdp.reg[16] >> 4) & 3) == 1 ? 64 : 32;
     bool used = false;
@@ -1866,6 +2025,18 @@ void run_frame(std::vector<uint32_t>* pixels)
     g_vdp.extra_sprites.clear();
     if (margin)
         g_vdp.extra_sprites = g_strip_sprites;
+    g_vdp.soft_sprites.clear();
+    g_vdp.soft_extra_sprites.clear();
+    if (lights::lighting() && !g_gpu_layers_check) {
+        g_vdp.soft_sprites = g_soft;
+        g_vdp.soft_extra_sprites = g_soft_extra;
+        std::copy(g_ships, g_ships + 2, g_vdp.own_ships);
+        g_vdp.own_rom = g_bus.rom.data(), g_vdp.own_rom_size = g_bus.rom.size();
+        for (int i = 0; i < 4; i++)
+            g_vdp.own_pictures[i] = (i < 2 ? power_star::star : power_star::flash)(g_bus.rom.data(), g_bus.rom.size(), g_star_poses[i]);
+        if (!(g_bus.ram[0xF1FC] & 0x80))            // (not while paused)
+            g_vdp.helix_phase = (g_vdp.helix_phase + 1) & 7;
+    }
     {
         frame_timing::Scope timed(frame_timing::Smooth);
         smooth_enemies::apply(g_vdp);
@@ -1915,6 +2086,7 @@ void run_frame(std::vector<uint32_t>* pixels)
         g_vdp.extend_plane_a = [](int view_x, int, int&, int&) { return view_x < 0 || view_x >= 320; };
     if (g_plane_off_view[1])
         g_vdp.extend_plane_b = [](int view_x, int, int&, int&) { return view_x < 0 || view_x >= 320; };
+    g_shown_stage = shown_stage(g_bus.ram, g_vdp.reg[18] != 0);
     if (!g_vdp.extend_plane_a && margin && pixels && (g_vdp.reg[11] & 3) == 0
         && plane_a_is_320_wide(g_vdp.vram[hscroll] << 8 | g_vdp.vram[hscroll + 1]))
         g_vdp.extend_plane_a = [](int view_x, int, int& plane_x, int&) {
@@ -1955,7 +2127,6 @@ void run_frame(std::vector<uint32_t>* pixels)
     next_a = (int16_t)ram_w(0xF1AA);
     next_b = (int16_t)ram_w(0xF1AE);
     g_vdp.strip_cache = nullptr;
-    g_shown_stage = shown_stage(g_bus.ram, g_vdp.reg[18] != 0);
     const bool in_stage = margin && (g_vdp.reg[11] & 3) == 0 && g_vdp.reg[18] != 0 && g_shown_stage > 0;
     // Stage 5 scrolls per line, plane A (the seabed, streamed from the map) at its camera with a
     // ripple of up to 10 pixels: a plane whose lines all scroll within 16 pixels of each other
@@ -2222,8 +2393,10 @@ void run_frame(std::vector<uint32_t>* pixels)
             g_vdp.extend_plane_b = [](int view_x, int, int& plane_x, int&) {
                 if (map_strip_pixel(1, plane_x))
                     return true;
-                if (g_strip_full_scroll && view_x < 0 && camera_b >= 0 && camera_b + view_x < 0) {
-                    plane_x += 64;
+                // (By the plane's own column, as its scroll can be a pixel from the camera's.
+                // Stage 7's sky repeats every 128 pixels.)
+                if (g_strip_full_scroll && view_x < 0 && camera_b >= 0 && camera_b < 40 && (plane_x & 511) >= 448) {
+                    plane_x += g_shown_stage == 7 ? 128 : 64;
                     return true;
                 }
                 if (level_start_by_line(view_x, plane_x)) {
@@ -2485,6 +2658,10 @@ unsigned gpu_vdp_finish(std::vector<uint32_t>& pixels, int frame, bool read_back
         g_gpu->darkness = lights::enabled() ? lights::shown_darkness() : 0.0f;
         g_gpu->ambient = lights::kAmbient;
         g_gpu->plane_glow = lights::enabled() ? lights::shown_plane_glow() : lights::PlaneGlow{};
+        g_gpu->sky = lights::enabled() && !g_gpu_layers_check ? lights::shown_sky() : lights::Sky{};
+        g_gpu->smooth_colors = lights::enabled() && !g_gpu_layers_check ? lights::shown_colors() : std::vector<lights::SmoothColor>{};
+        g_gpu->far_things = lights::enabled() && !g_gpu_layers_check ? lights::shown_scenery() : nullptr;
+        g_gpu->backdrop = lights::enabled() && !g_gpu_layers_check ? lights::shown_backdrop() : backdrop::Shown{};
     }
     // (The layered frame: the display lays the light over it. After render_layers when it draws:
     // the plane glow reads the frame it uploads.)
@@ -2617,7 +2794,10 @@ bool start_at_stage(int stage, int ship, int& frame)
 // title screen as tools/cheats.py does (C held from frame 380; from frame 390, four frames a
 // step, a clockwise circle of the D-pad from Up, a counter-clockwise one from Down and a
 // clockwise one from Down; C let go at 503), which starts the credits at once. Not drawn, not
-// heard. `frame` counts on.
+// heard. `frame` counts on. The game answers the code with the ship's death sound ($3E, $007F5A),
+// just before the credits' music, so it would still be heard: its entry in the sound table is
+// empty meanwhile (the driver, sub_0F9310, then starts nothing); only from the title screen on,
+// as the game checks the ROM's sum at power-on.
 void start_credits(int& frame)
 {
     static const uint8_t kCircles[] = {
@@ -2629,11 +2809,44 @@ void start_credits(int& frame)
         BTN_UP | BTN_RIGHT, BTN_RIGHT, BTN_DOWN | BTN_RIGHT, BTN_DOWN,
     };
     const int steps = int(sizeof(kCircles)), last = 390 + steps * 4 + 5;
+    rom_hash();                                     // (taken from the ROM as it came, for save states)
+    uint8_t* death = &g_bus.rom[0x0F9F9C + 0x3E * 2];
+    const uint8_t entry[2] = {death[0], death[1]};
     for (int f = 1; f <= last; f++) {
+        if (f == 380)
+            death[0] = death[1] = 0;
         native::frame = ++frame;
         uint8_t pad = f >= 380 ? BTN_C : 0;
         if (f >= 390 && f < 390 + steps * 4)
             pad |= kCircles[(f - 390) / 4];
+        g_bus.buttons[0] = pad;
+        g_bus.buttons[1] = 0;
+        run_frame(nullptr);
+        g_audio.clear();
+        g_sound.parts.clear();
+    }
+    death[0] = entry[0];
+    death[1] = entry[1];
+}
+
+// Debug > Original Stage Select and --stage-select: from power-on, the game's own level select
+// code entered on the title screen as tools/cheats.py does (C held from frame 380 to 430; from
+// frame 390, four frames a step, a clockwise circle of the D-pad from Up), then Start on the title
+// and on 1PLAY START. The game's "Stage select" screen is up from frame 505; the title menu's
+// select sound has died away by 554. Not drawn, not heard. `frame` counts on.
+void start_stage_select(int& frame)
+{
+    static const uint8_t kCircle[] = {
+        BTN_UP, BTN_UP | BTN_RIGHT, BTN_RIGHT, BTN_DOWN | BTN_RIGHT, BTN_DOWN,
+        BTN_DOWN | BTN_LEFT, BTN_LEFT, BTN_UP | BTN_LEFT, BTN_UP,
+    };
+    for (int f = 1; f <= 560; f++) {
+        native::frame = ++frame;
+        uint8_t pad = f >= 380 && f <= 430 ? BTN_C : 0;
+        if (f >= 390 && f < 390 + int(sizeof(kCircle)) * 4)
+            pad |= kCircle[(f - 390) / 4];
+        if ((f >= 456 && f <= 460) || (f >= 500 && f <= 505))
+            pad |= BTN_START;
         g_bus.buttons[0] = pad;
         g_bus.buttons[1] = 0;
         run_frame(nullptr);
@@ -2693,6 +2906,7 @@ void usage()
         "                          infinite-continues, rapid-fire, fast-movement, fast-charge\n"
         "  --stage N               start at stage N (1-8), as Debug > Stage Select does\n"
         "  --credits               start the credits, as Debug > View Credits does\n"
+        "  --stage-select          open the game's own stage select, as Debug > Original Stage Select does\n"
         "  --ship S                the Bioship --stage picks: 1-4 or Orestes, Electra, Hecuba, Polyxena\n"
         "  --dump-vdp N FILE       write the VDP's registers, VRAM, CRAM and VSRAM after frame N\n"
         "  --log-sprites FILE      append each frame's sprite table and strip sprites (2 x 80 x 8 bytes)\n"
@@ -2717,7 +2931,7 @@ void usage()
         "  --pacing-log            the window prints, each second, how many pictures game frames got\n"
         "  --smooth-enemies        Smooth Animations: large enemies get a new pose every frame\n"
         "  --smooth-time           print what Smooth Animations costs, every 300 frames\n"
-        "  --glow                  Lighting Effects: shots, explosions, stage 1's sheath (GPU renderer only)\n"
+        "  --glow                  Visual Effects: glowing shots, explosions, stage 1's sky (GPU renderer only)\n"
         "  --dark-cave             Dark Cave: stage 4 in the dark (GPU renderer only)\n"
         "  --frame-time            the window prints where each frame's time goes, every 5 seconds\n"
         "  --gpu-layers-check      the window draws the upscalers' layers on the CPU too, and compares\n"
@@ -2833,6 +3047,7 @@ int main(int argc, char** argv)
     }
     int start_stage = 0;                            // --stage
     bool start_credits_now = false;                 // --credits
+    bool start_stage_select_now = false;            // --stage-select
     int start_ship = 0;                             // --ship
     std::vector<std::pair<int, int>> menu_items;   // --menu-item: (frame, item)
     std::string rom_path, wav_path, hash_path, coverage_path, every_dir;
@@ -2882,6 +3097,7 @@ int main(int argc, char** argv)
         else if (a == "--wide-play") g_widescreen = g_wide_play_setting = true;
         else if (a == "--stage") start_stage = std::stoi(next());
         else if (a == "--credits") start_credits_now = true;
+        else if (a == "--stage-select") start_stage_select_now = true;
         else if (a == "--no-slowdown") g_no_slowdown = true;
         else if (a == "--twin-stick") g_twin_stick = true;
         else if (a == "--aim" || a == "--aim2") {
@@ -3050,7 +3266,8 @@ int main(int argc, char** argv)
     const bool in_window = !headless && coverage_path.empty() && jumps_path.empty();
     // A window playing from power on translates once, when it has its settings (start_patches);
     // frames run before it opens need it now.
-    const bool translate_later = in_window && use_native && load_state_path.empty() && !start_stage && !start_credits_now;
+    const bool translate_later = in_window && use_native && load_state_path.empty() && !start_stage && !start_credits_now
+                                 && !start_stage_select_now;
     if (!translate_later)
         update_wide_play();                         // (--wide-play)
     if (use_native && !translate_later) {
@@ -3090,6 +3307,12 @@ int main(int argc, char** argv)
         int frame = first_frame - 1;
         start_credits(frame);
         std::printf("Credits start at frame %d\n", frame + 1);
+        first_frame = frame + 1;
+    }
+    if (start_stage_select_now) {                   // --stage-select
+        int frame = first_frame - 1;
+        start_stage_select(frame);
+        std::printf("Stage select from frame %d\n", frame + 1);
         first_frame = frame + 1;
     }
 
@@ -3133,6 +3356,7 @@ int main(int argc, char** argv)
             return r.ok() && std::memcmp(magic, kStateMagic, sizeof(magic)) == 0 && version == kStateVersion && rom == rom_hash();
         };
         host.stage = [] { return stage_of(g_bus.ram); };
+        host.in_game = [] { return in_game(g_bus.ram, g_vdp.reg[18] != 0); };
         host.paused = [] { return (g_bus.ram[0xF1FC] & 0x80) != 0 || in_attract(g_bus.ram); };
         host.camera = [](int& x, int& y) {
             x = (int16_t)ram_w(0xF22A);
@@ -3292,6 +3516,10 @@ int main(int argc, char** argv)
             host.reset();
             start_credits(frame);
         };
+        host.go_to_stage_select = [&]() {               // Debug > Original Stage Select
+            host.reset();
+            start_stage_select(frame);
+        };
         const int code = run_window(host);
         native::report();
         return code;
@@ -3309,6 +3537,7 @@ int main(int argc, char** argv)
         else
             std::fprintf(stderr, "gpu-vdp: no OpenGL context: %s\n", SDL_GetError());
     }
+    lights::wait_for_backdrops(true);
     lights::set_lighting(g_cli_glow && g_gpu);      // (the lighting is the GPU renderer's)
     lights::set_dark_cave(g_cli_dark_cave && g_gpu);
     if ((g_cli_glow || g_cli_dark_cave) && !g_gpu)
