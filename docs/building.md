@@ -47,4 +47,5 @@ That saves frame 600's picture, the sound, and one hash of the machine's state p
 |---------|----------------|
 | `python tools/native_sweep.py` | Every scripted scenario gives the same frames on the translator and the interpreter |
 | `python tools/weapon_check.py --strict` | Every Bioship with every weapon and power stays in translated code |
+| `python tools/test_attract_start.py` | Pressing Start in the attract demos leaves nothing of them on the title or Player Select |
 | `bhb --frames N --gpu-vdp-check` | The graphics card and the CPU draw every frame the same |

@@ -3,7 +3,7 @@ project(bhb_port C CXX)
 
 # The release's version: in bhb.exe's properties and --help, and the name of its folder in
 # releases/ (tools/package_release.py).
-set(BHB_VERSION "0.5.0-beta")
+set(BHB_VERSION "0.5.1-beta")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

@@ -330,8 +330,38 @@ bool in_attract(const uint8_t* ram)
     return ram[0xF1DE] | ram[0xF1DF] | ram[0xF1E0] | ram[0xF1E1];
 }
 
+// Start pressed in the attract demo goes straight to the title, and leaves the play flag ($F1FC) and
+// the stage script set: through the title, and through the next Player Select, up to where the next
+// demo's stage starts. (A demo that ends by itself clears the flag.) Read as a stage being played,
+// that put Visual Effects' stage pieces, darkness and sparks over those screens.
+enum class PlayFlag { Real, Left, LeftNextLoading };
+PlayFlag g_play_flag = PlayFlag::Real;
+
+// The logo and the title: the stack pointer kept there is the top one ($7FFC; $7FF8 from the
+// attract sequence's Player Select on).
+bool at_title(const uint8_t* ram)
+{
+    return in_attract(ram) && ram[0xF1E1] == 0xFC;
+}
+
+// Before each frame. The next demo's stage takes the score bar up with $F202 cleared ($000C5A), and
+// sets it with the play flag ($000CFA): from there the flag is the new stage's.
+void watch_play_flag(const uint8_t* ram, bool score_bar)
+{
+    if (!in_attract(ram) || !ram[0xF1FC])
+        g_play_flag = PlayFlag::Real;
+    else if (at_title(ram) || !score_bar)
+        g_play_flag = PlayFlag::Left;
+    else if (g_play_flag == PlayFlag::Left && !ram[0xF202])
+        g_play_flag = PlayFlag::LeftNextLoading;
+}
+
 int stage_of(const uint8_t* ram)
 {
+    if (at_title(ram))
+        return 0;
+    if (ram == g_bus.ram && (g_play_flag == PlayFlag::Left || (g_play_flag == PlayFlag::LeftNextLoading && !ram[0xF202])))
+        return 0;
     // The stage script ($F1F6) is left set when the attract demo ends, so play ($F1FC: 1 in a game
     // or the demo, cleared by the title loop at $000398) is checked as well.
     const bool in_stage = (ram[0xF1F6] || ram[0xF1F7]) && ram[0xF1FC];
@@ -1965,6 +1995,13 @@ void strip_check_frame()
 void run_frame(std::vector<uint32_t>* pixels)
 {
     update_wide_play();                             // (the cheats' patches: out in the attract sequence)
+    watch_play_flag(g_bus.ram, g_vdp.reg[18] != 0);
+    // Start cuts the attract demo off without a fade: its lights and sparks go with it.
+    static bool was_title = false;
+    const bool title = at_title(g_bus.ram);
+    if (title && !was_title)
+        lights::clear();
+    was_title = title;
     // BHB_NO_EFFECTS=1 (testing): from frame 400 (after the start-up checksum) the game's effects
     // ($21-$4F: not the all-channel $20 and pause $BF) are silent, their entries in the sound
     // table ($0F9F9C) emptied, which the driver skips. The music as it is with none (sound.cpp's
